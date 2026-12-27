@@ -7,7 +7,15 @@
 - 語意檢索使用選配的 NumPy、ONNX Runtime、Tokenizers、OpenCC Python 實作。使用者另行提供相容的 BGE 或 E5 模型檔。
 - 建置、檢查工具列於 `pyproject.toml`。以上套件和外部模型各有自己的發行條件。若日後要一起打包，需另外核對相應版本的授權。
 
+## Windows x64 安裝精靈 / 安装向导 / Installer
 
-## Windows x64 測試包
+安裝精靈從公開的 4.0.1 wheel 和下列 Windows 版本的 Python 建置。安裝時顯示隨附元件條款。專案本身的開源授權仍未選定。舊版可攜 ZIP 未公開發行。
 
-可攜封裝另含 Python 3.12、SQLite、Tcl/Tk 和隨 Python 提供的執行期元件。隨附聲明可在 runtime/LICENSE.txt 與 runtime/tcl/tk8.6/license.terms 查閱。這份清單只描述測試包內容。向公眾再散布前，需要查對實際 Python 發行來源、所含的第三方程式庫和對應的授權與聲明。原始碼及 wheel 沒有打包這些執行期檔案。
+安装向导使用公开的 4.0.1 wheel 和下列 Windows 版 Python。安装时会显示随附组件的条款。项目自身的开源许可证尚未选定。旧版便携 ZIP 未公开发布。
+
+This installer uses the published Sumeru 4.0.1 wheel and a subset of the Windows Python distribution below. The open-source license for Sumeru itself is still undecided. The earlier portable ZIP is not distributed.
+
+- [Python Build Standalone release 20260814](https://github.com/astral-sh/python-build-standalone/releases/tag/20260814) · CPython 3.12.14, x86_64-pc-windows-msvc, install_only_stripped. Runtime files are unchanged. The bundle selects libraries for the desktop app, uses an isolated python312._pth and includes Sumeru as a separate package. No pip, personal profiles or model weights are included.
+- Read `runtime/LICENSE.txt` for the Python license and Additional Conditions for this Windows binary build. The Windows runtime components shipped with CPython are included for use with that interpreter. The installer includes the applicable notices under `licenses`, including Tcl/Tk, SQLite, OpenSSL 3, zlib, bzip2, liblzma, libffi, Expat and libmpdec.
+- Built with [Inno Setup](https://jrsoftware.org/inno-setup/). See `Inno-Setup-License.txt`. This project is independent of the vendors of the bundled components.
+- Only the Windows setup download is project-signed. The included third-party components, Python wheel, source archive and the Git tag are not independently signed by this project as part of this release.

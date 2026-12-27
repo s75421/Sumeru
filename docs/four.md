@@ -1,6 +1,10 @@
 # 須彌芥 4.0.1 使用指南
 
-## 使用 GitHub 公開版
+## Windows x64 安裝版
+
+在[發布頁](https://github.com/s75421/Sumeru/releases/tag/v4.0.1)選擇 `Sumeru-4.0.1-Setup-x64.exe`，安裝精靈有三種語言。這是專案自簽的測試版，請參閱[簽章與安裝說明](../README.md)。桌面用的記憶在所選資料夾內的 `data`，移除程式會保留它。安裝精靈不會設定 Hermes。
+
+## 使用 Python 套件
 
 從 [下載頁](https://github.com/s75421/Sumeru/releases/tag/v4.0.1) 取得 Python 安裝包或原始碼。依 [入門說明](../README.md) 安裝後，執行 `python -m sumeru gui` 開啟桌面介面，需要 Tk。也可在終端機使用下方指令。Hermes 和語意檢索需要另外設定。
 
@@ -10,7 +14,7 @@
 
 ## 資料放哪裡
 
-公開版使用 `SUMERU_HOME` 或家目錄下的 `.sumeru`。換電腦前先關閉桌面程式與正在寫入的外掛，備份主庫、個人庫和接續資料，另存外部文件與模型。關閉桌面不會停止另外執行的 Hermes 外掛。選配語意檢索請參考 [使用說明](usage.md)。
+Python 套件使用 `SUMERU_HOME` 或家目錄下的 `.sumeru`。換電腦前先關閉桌面程式與正在寫入的外掛，備份主庫、個人庫和接續資料，另存外部文件與模型。關閉桌面不會停止另外執行的 Hermes 外掛。選配語意檢索請參考 [使用說明](usage.md)。
 
 <details>
 <summary>僅供持有 Windows 可攜測試包的使用者，公開版沒有這些啟動檔</summary>

@@ -8,7 +8,7 @@
 
 Sumeru is an independent local memory store. Search records yourself, call the Python API or let Hermes retrieve evidence during a conversation. The SQLite core works offline without a GPU or language model. Keep your database and reconnect your tools when you change models.
 
-> 4.0.1 release candidate. The desktop and language rules focus on Traditional Chinese. An open-source license has yet to be chosen. The Windows portable build is not distributed.
+> 4.0.1 release candidate. The desktop and language rules focus on Traditional Chinese. An open-source license has yet to be chosen. The Windows installer is self-signed by the project.
 
 ## Where the name comes from
 
@@ -31,6 +31,22 @@ After the conversation was compressed, the user asked for the box number for A-4
 Without the cancellation, an obsolete number can look current. An extra sheet with a similar code can send the reader to the wrong row. Sumeru uses rules to select excerpts and flag risks. The rules can miss context.
 
 ## Try it locally
+
+### Windows x64
+
+[Download the Windows x64 installer](https://github.com/s75421/Sumeru/releases/download/v4.0.1/Sumeru-4.0.1-Setup-x64.exe) · [Checksum (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v4.0.1/Sumeru-4.0.1-Setup-x64.sha256.txt)
+
+Run `Sumeru-4.0.1-Setup-x64.exe` on Windows 10 or 11 x64. The installer offers Traditional Chinese, Simplified Chinese and English. Python is included, no commands required. The desktop UI is mainly in Traditional Chinese. It starts with a separate data folder and leaves Hermes untouched.
+
+**Self-signed by the project.** The installer has a SHA-256 Authenticode signature and a timestamp. Windows may report an unknown publisher. No public certificate authority has verified this identity. Compare the certificate fingerprint and file checksum. You do not need to install the certificate.
+
+Signing certificate SHA-256 (DER)　`BCDD8E53DFAB43E13D34F972C65F65E1143A3137931640E49C315B10D8BC475A`
+
+1. Choose a language and folder. Standard installation offers desktop shortcuts and optional sign-in startup. Pick **Folder only** for local shortcuts only.
+2. Click **Finish** to open the app. Closing the window leaves it running. Use **Stop** before uninstalling.
+3. Records stay under `data` in the selected folder after uninstall. Reinstall there to reuse them. Back up before deleting the folder.
+
+### Python for developers and other platforms
 
 Use an empty test folder and a Python 3.11 or 3.12 virtual environment. SQLite needs FTS5, the trigram tokenizer and JSON support.
 
@@ -105,7 +121,7 @@ The core alone does not monitor chats. Use separate data directories for differe
 
 ## Scope, privacy and limits
 
-The default directory is `~/.sumeru`. Set `SUMERU_HOME` to move it or `--db` to pick a single database. Databases have no built-in encryption. Remote models may receive the excerpts you send. Keep private databases out of shared packages.
+For the Windows installer, back up `data` inside the chosen folder. For the Python package, the default directory is `~/.sumeru`. Set `SUMERU_HOME` to move it or `--db` to pick a single database. Databases have no built-in encryption. Remote models may receive the excerpts you send. Keep private databases out of shared packages.
 
 A verified excerpt shows what a source said. The speaker may be wrong. Sumeru cannot guarantee that a model will follow instructions, that every detail survives compaction or that more records improve performance.
 
