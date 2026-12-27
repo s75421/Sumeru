@@ -13,7 +13,9 @@ class Connections(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        root = Path(temp.name)
+        # Windows runners may provide an 8.3 alias for TEMP. Compare the
+        # same canonical paths as the profile discovery and detach code.
+        root = Path(temp.name).resolve()
         self.home = root / "Hermes 測試"
         self.home.mkdir()
         self.cfg = self.home / "config.yaml"
