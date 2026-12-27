@@ -1,0 +1,288 @@
+"""Session, compaction, skill and subagent lifecycle hooks."""
+
+import collections
+import re
+import threading
+import time
+
+from .client import DATA, LOG, dump, run, sha
+
+LOCK = threading.RLock()
+TURNS = collections.OrderedDict()
+SCOPES = collections.OrderedDict()
+
+
+def owner(platform, sender_id, session_id):
+    platform = re.sub("[^a-z0-9_-]", "", str(platform or "session").lower())[:20] or "session"
+    identity = (
+        "sender:" + str(sender_id)
+        if sender_id
+        else ("local" if platform in ("cli", "desktop", "tui") else "session:" + session_id)
+    )
+    return platform + "-" + sha(identity)[:24]
+
+
+def timeline(ctx, session, tid, kind, **kw):
+    if not ctx or ctx.get("omit") or (DATA / "passive-paused").exists():
+        return {}
+    try:
+        return run(
+            dict(
+                owner=ctx["owner"],
+                timeline=dict(
+                    kind=kind,
+                    session=session,
+                    turn=tid,
+                    model=ctx.get("model", ""),
+                    project=ctx.get("scope", {}).get("project", ""),
+                    **kw,
+                ),
+            )
+        )
+    except Exception as exc:
+        LOG.warning("Sumeru event unavailable %s", type(exc).__name__)
+        return {}
+
+
+def recent(session, tid=""):
+    ctx = turn(session, turn_id=tid)
+    if ctx:
+        return ctx
+    with LOCK:
+        record = RECENT.get((session, tid))
+        return record[1] if record and time.monotonic() - record[0] < 7200 else {}
+
+
+RECENT = collections.OrderedDict()
+
+
+def skill(action="", skill_name="", session_id="", task_id="", **kw):
+    record = turn(session_id, task_id=task_id)
+    if record and skill_name:
+        timeline(
+            record,
+            session_id,
+            record["tid"],
+            "skill",
+            tag=action + ":" + skill_name,
+            body=dict(
+                action=action,
+                name=skill_name,
+                uses=kw.get("use_count"),
+                after_patch=kw.get("reuse_after_patch"),
+            ),
+        )
+
+
+def spawn_child(child_subagent_id="", **kw):
+    child(child_status="running", external_ref=child_subagent_id, **kw)
+
+
+def child(
+    parent_session_id="",
+    parent_turn_id="",
+    child_session_id="",
+    child_status="",
+    child_role="",
+    **kw,
+):
+    if not child_session_id:
+        return
+    ctx = recent(parent_session_id, parent_turn_id)
+    if not ctx:
+        return
+    code = str(child_status or "").lower()
+    from_code = {
+        "running": "running",
+        "timeout": "timeout",
+        "timed_out": "timeout",
+        "blocked": "blocked",
+        "cancelled": "stopped",
+        "partial": "partial",
+        "interrupted": "stopped",
+        "failed": "failed",
+        "error": "failed",
+    }
+    state = from_code.get(code, "reported")
+    label = {
+        "running": "子工作啟動",
+        "timeout": "子工作逾時",
+        "blocked": "子工作受阻",
+        "stopped": "子工作已中斷",
+        "partial": "子工作部分完成",
+        "failed": "子工作失敗",
+        "reported": "子工作回報，成果待核對",
+    }[state]
+    row = dict(
+        ref=child_session_id,
+        kind="child",
+        tool="delegate_task",
+        state=state,
+        label=label,
+        action="subagent_start" if code == "running" else "subagent_stop",
+        acceptance="unknown",
+        detail=str(child_role or "")[:90],
+        ordinal=0,
+        child_session=child_session_id,
+        child_ref=kw.get("external_ref") or "",
+    )
+    timeline(
+        ctx,
+        parent_session_id,
+        parent_turn_id,
+        "tool37",
+        tool="delegate_task",
+        args={},
+        call="child:" + child_session_id + ":" + code,
+        rows=[row],
+        sha=sha(dump(row)),
+    )
+
+
+def observe_stop(session_key="", reason="", **kw):
+    # The gateway session key is not necessarily the agent session id. Never guess a match.
+    sid = kw.get("session_id") or session_key
+    ctx = turn(sid) if sid else {}
+    if ctx:
+        timeline(
+            ctx, sid, ctx["tid"], "stop", body=dict(reason=reason, state="回合中斷，背景工作待查")
+        )
+
+
+def compact(receipts, session_id="", old_session_id="", kind="", reason="", **kw):
+    if not session_id or (DATA / "passive-paused").exists():
+        return
+    try:
+        confirm = run(
+            dict(
+                timeline=dict(
+                    kind="compact", session=session_id, old=old_session_id or "", reason=reason
+                )
+            )
+        )
+        if confirm.get("status") != "linked":
+            return
+    except Exception as exc:
+        LOG.warning("Sumeru compaction receipt unavailable %s", type(exc).__name__)
+        return
+    with LOCK:
+        if old_session_id and old_session_id != session_id:
+            for mapping in [TURNS, RECENT]:
+                for s, t in list(mapping):
+                    if s == old_session_id:
+                        mapping.setdefault((session_id, t), mapping[(s, t)])
+            for u, s in list(SCOPES):
+                if s == old_session_id:
+                    SCOPES.setdefault((u, session_id), SCOPES[u, s])
+            while len(SCOPES) > 512:
+                SCOPES.popitem(last=False)
+            while len(RECENT) > 256:
+                RECENT.popitem(last=False)
+            with receipts.lock:
+                for s, t in list(receipts.entries):
+                    if s == old_session_id:
+                        receipts.entries.setdefault((session_id, t), receipts.entries[(s, t)])
+
+
+def turn(session_id="", task_id="", turn_id="", **kw):
+    with LOCK:
+        while TURNS and (
+            len(TURNS) > 256 or next(iter(TURNS.values()))["created"] < time.monotonic() - 7200
+        ):
+            TURNS.popitem(last=False)
+        if turn_id:
+            return TURNS.get((session_id, turn_id), {})
+        found = [
+            r
+            for (s, t), r in TURNS.items()
+            if s == session_id and (not task_id or r["task"] == task_id)
+        ]
+        return found[0] if len(found) == 1 else {}
+
+
+def pre(
+    session_id="",
+    turn_id="",
+    task_id="",
+    user_message="",
+    platform="",
+    sender_id="",
+    parent_session_id="",
+    **kw,
+):
+    if not session_id or not turn_id or parent_session_id or not isinstance(user_message, str):
+        return
+    user = owner(platform, sender_id, session_id)
+    if (
+        not sender_id
+        and str(platform).lower() not in ("cli", "desktop", "tui")
+        and not (DATA / "passive-paused").exists()
+    ):
+        try:
+            key = run(dict(route=session_id)).get("root")
+            if key:
+                user = user.rsplit("-", 1)[0] + "-" + key[:24]
+        except Exception:
+            pass
+    model = kw.get("model")
+    model = model if isinstance(model, str) and 0 < len(model) <= 180 else ""
+    record = dict(
+        tid=turn_id,
+        model=model,
+        task=task_id,
+        created=time.monotonic(),
+        owner=user,
+        q=user_message,
+        cache={},
+        scope={},
+    )
+    with LOCK:
+        if (session_id, turn_id) in TURNS:
+            return
+        TURNS[(session_id, turn_id)] = record
+    if (DATA / "passive-paused").exists():
+        return
+    try:
+        with LOCK:
+            stamp, prior = SCOPES.get((user, session_id), (0, {}))
+        messages = kw.get("conversation_history") or ()
+        long = (
+            len(messages) > 14
+            or sum(len(str(x.get("content") or "")) for x in messages[-16:] if isinstance(x, dict))
+            > 5000
+        )
+        res = run(
+            dict(
+                owner=user,
+                event=dict(
+                    kind="user",
+                    long=long,
+                    model=model,
+                    session=session_id,
+                    turn=turn_id,
+                    text=user_message,
+                    prior=prior if time.monotonic() - stamp < 1800 else {},
+                ),
+            )
+        )
+        record["scope"] = {x: res[x] for x in ("project", "subject") if x in res}
+        with LOCK:
+            SCOPES[(user, session_id)] = (time.monotonic(), record["scope"])
+            if len(SCOPES) > 512:
+                SCOPES.popitem(last=False)
+        if res.get("omit"):
+            record["omit"] = True
+        extra = res.get("resume") or {}
+        if extra:
+            record["resume"] = extra
+            base = res.get("context_evidence") or {}
+            if base and not base.get("memory_check"):
+                record["context"] = base
+                extra = {"本次規格": base.get("minimal", base["context"]), **extra}
+            return {"context": dump(extra)}
+        if res.get("context_evidence"):
+            packet = res["context_evidence"]
+            record["context"] = packet
+            return {"context": dump(packet.get("minimal", packet["context"]))}
+    except Exception as exc:
+        LOG.warning("Sumeru capture incomplete %s", type(exc).__name__)
