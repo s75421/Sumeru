@@ -6,6 +6,13 @@ from pathlib import Path
 from . import Memory, __version__
 
 
+def _unique_keys(items):
+    result = dict(items)
+    if len(result) != len(items):
+        raise ValueError("duplicate JSON key")
+    return result
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):
         if stream is not None and hasattr(stream, "reconfigure"):
@@ -118,9 +125,23 @@ def execute():
             p.add_argument("--full", action="store_true")
     rpc = cmd.add_parser("work", help="輸入工作歷程或配對試驗 JSON，以本機的獨立資料庫記錄或追查")
     rpc.add_argument("request", type=Path, help="JSON 請求檔")
+    focus = cmd.add_parser("work-context", help="依原件、物件版本與缺少的欄位查回原話")
+    focus.add_argument("request", nargs="?", default="-", help="JSON 請求檔，預設讀取標準輸入")
     args = vars(ap.parse_args())
     db = args.pop("db")
     name = args.pop("cmd")
+    if name == "work-context":
+        from .workcontext import execute_context
+
+        path = args["request"]
+        raw = (
+            getattr(sys.stdin, "buffer", sys.stdin).read()
+            if path == "-"
+            else Path(path).read_bytes()
+        )
+        payload = json.loads(raw, object_pairs_hook=_unique_keys)
+        print(json.dumps(execute_context(db, payload), ensure_ascii=False, allow_nan=False))
+        return
     if name == "work":
         from .work import execute_request
 

@@ -17,6 +17,7 @@ docs/4.2.md
 docs/4.3.md
 docs/4.4.md
 docs/4.5.md
+docs/4.6.md
 docs/architecture.md
 docs/experience.md
 docs/four.md
@@ -25,6 +26,7 @@ docs/quickstart.md
 docs/release.md
 docs/transfer.md
 docs/usage.md
+docs/workcontext.md
 docs/workpane.md
 docs/workspace.md
 integrations/hermes/README.md
@@ -37,6 +39,7 @@ integrations/hermes/sumeru-recall/manifest.py
 integrations/hermes/sumeru-recall/plugin.yaml
 integrations/hermes/sumeru-recall/receipts.py
 integrations/hermes/sumeru-recall/sdk.py
+integrations/hermes/sumeru-recall/selection.py
 pyproject.toml
 release-files.txt
 src/sumeru/__init__.py
@@ -61,6 +64,7 @@ src/sumeru/context/review.py
 src/sumeru/context/selection.py
 src/sumeru/context/spoken.py
 src/sumeru/context/tables.py
+src/sumeru/context/work.py
 src/sumeru/conversation/__init__.py
 src/sumeru/conversation/assurance.py
 src/sumeru/conversation/calibration.py
@@ -68,6 +72,7 @@ src/sumeru/conversation/capture.py
 src/sumeru/conversation/continuity.py
 src/sumeru/conversation/derive.py
 src/sumeru/conversation/events.py
+src/sumeru/conversation/examples46.py
 src/sumeru/conversation/focus.py
 src/sumeru/conversation/interpret.py
 src/sumeru/conversation/jobs.py
@@ -78,6 +83,7 @@ src/sumeru/conversation/phrases.py
 src/sumeru/conversation/policy.py
 src/sumeru/conversation/recall.py
 src/sumeru/conversation/reference.json
+src/sumeru/conversation/retention.py
 src/sumeru/conversation/seals.py
 src/sumeru/conversation/second.py
 src/sumeru/conversation/spoken.py
@@ -120,6 +126,7 @@ src/sumeru/vault/schema.sql
 src/sumeru/vault/search.py
 src/sumeru/vault/statements.py
 src/sumeru/work.py
+src/sumeru/workcontext.py
 src/sumeru/workpane.py
 src/sumeru/workspace.py
 tests/scenarios.py
@@ -139,6 +146,8 @@ tests/test_release.py
 tests/test_replay.py
 tests/test_spoken.py
 tests/test_work45.py
+tests/test_work46.py
+tests/test_workcontext.py
 tests/test_workpane.py
 tests/test_workspace.py
 tools/check_phrases.py

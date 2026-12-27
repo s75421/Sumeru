@@ -4,22 +4,25 @@
 
 **把原話留在模型外，用一小段有出處的記憶，把事情接著做下去。**
 
-[互動導覽](https://s75421.github.io/Sumeru/#zh-Hant/0) · [下載 4.5.0](https://github.com/s75421/Sumeru/releases/tag/v4.5.0) · [實測與版本說明](docs/4.5.md) · [授權說明](NOTICE.md)
+[互動導覽](https://s75421.github.io/Sumeru/#zh-Hant/0) · [下載 4.6.0](https://github.com/s75421/Sumeru/releases/tag/v4.6.0) · [實測與版本說明](docs/4.6.md) · [授權說明](NOTICE.md)
 
 須彌芥是獨立的本機外部記憶系統。你可以自己查、用 Python 接到其他工具，或讓 Hermes 在對話中帶回原文。資料存在 SQLite，核心能離線使用，不需顯示卡或語言模型。換模型時，保留資料庫和查詢介面即可沿用紀錄。
 
-> 4.5.0 Windows 預覽版。桌面與口語規則以繁體中文為主。Windows 安裝檔由專案自簽。開源授權待定。
+> 4.6.0 Windows 預覽版。桌面與口語規則以繁體中文為主。Windows 安裝檔由專案自簽。開源授權待定。
 
-[安裝 Windows 版](https://github.com/s75421/Sumeru/releases/download/v4.5.0/Sumeru-4.5.0-Setup-x64.exe) · [看操作短片](https://s75421.github.io/Sumeru/Sumeru-zh-Hant.mp4) · [看完整對照](docs/4.5.md) · [試用回報](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
+[安裝 Windows 版](https://github.com/s75421/Sumeru/releases/download/v4.6.0/Sumeru-4.6.0-Setup-x64.exe) · [看操作短片](https://s75421.github.io/Sumeru/Sumeru-zh-Hant.mp4) · [看完整對照](docs/4.6.md) · [試用回報](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
 
-## 4.5 可以幫我找回哪一步？
+## 4.6 可以幫我找回哪一步？
 
-- **跨對話找原話。** 在同一個 Hermes 身分說「請記住，GX-802 的面料用絨布。只回好。」開新對話問「GX-802 上次用啥？」符合條件時，外掛會附上你的原句。要說清楚編號，請勿讓不同專案共用代碼。這個索引只從升級後的新紀錄開始。讀到原話仍可能答錯。
+- **直接說工作決定。** 在已接入的 Hermes 說「FX-783 的內襯就用亞麻。」換同一身分的新對話，問「FX-783 的內襯填什麼？」。即使沒交代請記住，外掛也能按物件與重疊文字找回原句。編號重用、縮寫或同名可能找錯。
+- **從空格找線索。** 在訊息中指定小型本機 CSV、TSV 或 JSON 表格完整路徑。若 Hermes 實際讀取，首欄編號唯一、全表只有一格空白且讀回內容一致，外掛可按那一列和欄名找原話。它不替你寫檔或批准舊值。[應用接入](docs/workcontext.md)另支援指定物件、欄位與版本。
+
+> **先看這一點**　接入後，一般對話也可能跨對話引用。舊資料不補建新索引。口頭拒絕保存仍可能被誤解。涉及隱私時，請先暫停須彌芥的被動收錄。這不會停用 Hermes 自己的紀錄。
 - **檔案改過沒？** 在「工作存檔」保存 CSV 選取，修改、重排、重新讀取。程式會和你保存當時的欄位比對，提醒哪些值改了或不見了。原表由你控制。
 - **重要資訊在哪一步不見了？** 接入 [來源追蹤](docs/lineage.md) 的應用程式可交回原單、草稿與交付檔的核對結果。某欄沒有回條，顯示尚未證實。若稽核確認該欄缺漏，可追查首次缺漏及受影響的下游檔案。
 - **多給一句有沒有幫助？** [配對試驗](docs/experience.md) 將同一輸入的兩次結果、代價與驗收器版本放在一起，分開統計改善和退步。需要應用提供實際試驗紀錄，不會自行呼叫模型、重做任務或改權重。
 
-[七個方向、使用範例與實測限制](docs/4.5.md) · [4.4 舊版紀錄](docs/4.4.md)
+[七個方向、使用範例與實測限制](docs/4.6.md) · [4.5 舊版紀錄](docs/4.5.md)
 
 
 ### 表格重排後，還找得到剛才那兩箱嗎？
@@ -42,7 +45,7 @@
 
 **如何知道該給哪一句？** 4.4 在送出前試著拿掉更正、放回舊值，檢查結論是否改變。選個人庫，進「驗收回執」按「查看記憶取捨」，可以看到對話事件編號與原句。這能指出哪句會改變證據，無法保證哪句會讓模型答錯。
 
-**模型說存好了，還要看檔案。** 支援的單列 CSV 可在 Hermes 寫檔後重新讀回，逐欄核對來源路徑、位元組數與雜湊。沒有可核對成品時會說明限制。請看 [三組實測、退步案例與限制](docs/4.5.md)。
+**模型說存好了，還要看檔案。** 支援的單列 CSV 可在 Hermes 寫檔後重新讀回，逐欄核對來源路徑、位元組數與雜湊。沒有可核對成品時會說明限制。請看 [三組實測、退步案例與限制](docs/4.6.md)。
 
 **更改後是誰？更改前又是誰？** 在同一個人的不同對話，沿用相同案名「【晚班排程】」。先說「【晚班排程】P-56 交給小文接。」再說「【晚班排程】P-56 改成阿信。」問「【晚班排程】P-56 到底誰接？」時，須彌芥只交出最後指定的阿信。明問「更改前 P-56 交給誰？」才取回小文。「之前」單獨出現時預設查最後指定，這個猜法有可能不合你的意思。一般口語檢索仍需案名才能跨對話。主動要求記住的編號另有原句索引。
 
@@ -76,7 +79,7 @@
 
 ### Windows x64
 
-[下載 Windows x64 安裝精靈](https://github.com/s75421/Sumeru/releases/download/v4.5.0/Sumeru-4.5.0-Setup-x64.exe) · [校驗碼 (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v4.5.0/Sumeru-4.5.0-SHA256.txt)
+[下載 Windows x64 安裝精靈](https://github.com/s75421/Sumeru/releases/download/v4.6.0/Sumeru-4.6.0-Setup-x64.exe) · [校驗碼 (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v4.6.0/Sumeru-4.6.0-SHA256.txt)
 
 Windows 10／11 x64 安裝檔包含 Python。安裝程式和入門頁提供三種語言，其他桌面頁面主要使用繁體中文。
 
@@ -93,10 +96,10 @@ Windows 10／11 x64 安裝檔包含 Python。安裝程式和入門頁提供三�
 在空白測試資料夾，使用獨立的 Python 3.11 或 3.12 環境。SQLite 需支援 FTS5、trigram 和 JSON。
 
 - **自己使用**　下載 `.whl`，在下載位置執行下方指令。桌面介面另需 Tk，可用 `python -m sumeru gui` 開啟。
-- **接 Hermes 或重跑測試**　下載 `Sumeru-4.5.0-source.zip`，解壓進入 `Sumeru`，把第一行換成 `python -m pip install .`。建置工具可能需要連網。
+- **接 Hermes 或重跑測試**　下載 `Sumeru-4.6.0-source.zip`，解壓進入 `Sumeru`，把第一行換成 `python -m pip install .`。建置工具可能需要連網。
 
 ```sh
-python -m pip install ./sumeru_external_memory-4.5.0-py3-none-any.whl
+python -m pip install ./sumeru_external_memory-4.6.0-py3-none-any.whl
 python -m sumeru demo
 ```
 

@@ -1,5 +1,12 @@
 # 版本紀錄
 
+## 4.6.0
+
+- Use an item ID and shared text or a corroborated selection to retrieve original, attributed user statements. Existing project and manifest flows remain available.
+- Hermes can inspect a single empty cell after a matching local file read. Hosts can provide one-shot selection coordinates. WorkContext adds scoped, versioned evidence with separate session and persistent lifetimes.
+- A skipped capture no longer cancels the entire lookup. Keep the existing opt-outs and add a local example-based estimate plus an explicit no-store signal. Natural-language requests remain fallible.
+- [Results, privacy limits and reproducible checks](docs/4.6.md).
+
 ## 4.5.0 · Preview
 
 - Record workflow dependencies, exact field-level checks and the earliest observed loss. Trace affected outputs without executing any actions.

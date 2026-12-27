@@ -28,6 +28,14 @@ def main(r):
     data = Path(r["data"])
     e = r.get("timeline") or r.get("event") or {}
     user = r.get("owner") or ""
+    if "work_view" in r:
+        from sumeru.context.work import lookup_only
+
+        if not re.fullmatch("[a-z0-9_-]{1,20}-[0-9a-f]{24}", user) or not r["work_view"].get(
+            "focus"
+        ):
+            return {}
+        return lookup_only(data / "passive" / (user + ".sqlite3"), data, r["work_view"]) or {}
     if (
         e.get("kind") not in ("user", "assistant")
         or not e.get("session")
@@ -42,7 +50,17 @@ def main(r):
                 prior = first.execute("select coalesce(max(id),0) from agent37").fetchone()[0]
     out = events.dispatch(r)
     manual = r.get("manual", False)
-    if out.get("omit") or ((data / "passive-paused").exists() and not manual):
+    if out.get("omit"):
+        # A file instruction can decline capture without declining evidence.
+        # No session mapping, raw, receipt, usage, index or cache write here.
+        if e["kind"] == "user" and not manual and not r.get("timeline"):
+            from sumeru.context.work import lookup_only
+
+            packet = lookup_only(path, data, e)
+            if packet:
+                out["decision"] = packet
+        return out
+    if (data / "passive-paused").exists() and not manual:
         return out
     raw = data / "passive" / (user + ".sqlite3")
     paths = data / "compression37.sqlite3"
@@ -81,6 +99,9 @@ def main(r):
                     from sumeru.context.reminders import index
 
                     index(c, root, e["turn"], text, prior)
+                    from sumeru.context.work import link
+
+                    link(c, root, e, prior)
             if e["kind"] != "user" or ((data / "context-paused").exists() and not manual):
                 return out
             if manual:

@@ -463,6 +463,14 @@ def worksheet(tool_name="", result=None, status="", session_id="", turn_id="", *
     if tool_name != FILE_READ or status != "ok" or not isinstance(result, str):
         return
     record = turn(session_id=session_id, turn_id=turn_id)
+    if not (DATA / "passive-paused").exists() and not (DATA / "context-paused").exists():
+        from .selection import sheet
+
+        view = sheet(
+            record, session_id, turn_id, result, (kw.get("args") or {}).get("path"), current_file
+        )
+        if view:
+            return view
     packet = record.get("context") or {}
     if (
         not record.get("model")

@@ -447,6 +447,8 @@ def decide(q, rows):
 def plan(c, root, event):
     from collections import defaultdict
 
+    if not event.get("read", True):
+        return
     q = event["text"]
     if ACK.search(q) and len(q) < 220:
         return decide(q, [])
@@ -464,7 +466,11 @@ def plan(c, root, event):
 
     if not tag and not event.get("project") and not is_manifest(q):
         from .reminders import recall
+        from .work import evidence
 
+        packet = evidence(c, root, event)
+        if packet is not None or event.get("focus"):
+            return packet
         pinned = recall(c, root, event)
         if pinned:
             return pinned

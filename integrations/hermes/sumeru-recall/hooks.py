@@ -12,6 +12,44 @@ TURNS = collections.OrderedDict()
 SCOPES = collections.OrderedDict()
 
 
+PENDING = collections.OrderedDict()
+
+
+def set_work_focus(session_id, focus, *, retain=True, sender_id="", platform="cli"):
+    """One selection from a host UI, consumed by the next turn of this session.
+
+    No value, path, tool command or answer is accepted. Supply sender_id on
+    shared hosts. A host may also opt a turn out of capture without a selection.
+    """
+    if not isinstance(session_id, str) or not session_id or type(retain) is not bool:
+        return False
+    keys = {"object_id", "field", "workspace", "version"}
+    if focus is not None and (
+        not isinstance(focus, dict)
+        or set(focus) != keys
+        or any(not isinstance(v, str) or not v.strip() or len(v) > 128 for v in focus.values())
+    ):
+        return False
+    bound = owner(platform, sender_id, session_id) if sender_id else None
+    if not bound and platform not in ("cli", "desktop", "tui"):
+        return False
+    key = session_id, bound
+    with LOCK:
+        if key not in PENDING and len(PENDING) >= 128:
+            expired = next(
+                (k for k, v in PENDING.items() if v[3] and time.monotonic() - v[0] > 120), None
+            )
+            if expired is None:
+                return False
+            del PENDING[expired]
+        previous = PENDING.get(key)
+        if previous and not previous[3]:
+            retain = False
+        PENDING[key] = (time.monotonic(), bound, dict(focus or {}), retain)
+        PENDING.move_to_end(key)
+    return True
+
+
 def owner(platform, sender_id, session_id):
     platform = re.sub("[^a-z0-9_-]", "", str(platform or "session").lower())[:20] or "session"
     identity = (
@@ -233,6 +271,7 @@ def pre(
         created=time.monotonic(),
         owner=user,
         q=user_message,
+        omit=True,
         cache={},
         scope={},
     )
@@ -240,6 +279,18 @@ def pre(
         if (session_id, turn_id) in TURNS:
             return
         TURNS[(session_id, turn_id)] = record
+        pending = PENDING.pop((session_id, user), None)
+        if pending is None and platform in ("cli", "desktop", "tui"):
+            pending = PENDING.pop((session_id, None), None)
+    focus = {}
+    retain = kw.get("retain", True) is True
+    if pending:
+        ts, bound, selected, keep = pending
+        retain = retain and keep
+        if time.monotonic() - ts <= 120 and (
+            bound == user or (not bound and platform in ("cli", "desktop", "tui"))
+        ):
+            focus = selected
     if (DATA / "passive-paused").exists():
         return
     try:
@@ -263,17 +314,24 @@ def pre(
                     session=session_id,
                     turn=turn_id,
                     text=user_message,
+                    focus=focus,
+                    retain=retain,
                     prior=prior if time.monotonic() - stamp < 1800 else {},
                 ),
             )
         )
+        record["can_select"] = (
+            bool(sender_id or str(platform).lower() in ("cli", "desktop", "tui"))
+            and not focus
+            and prior.get("project") in (None, "", "一般")
+        )
         record["scope"] = {x: res[x] for x in ("project", "subject") if x in res}
         with LOCK:
-            SCOPES[(user, session_id)] = (time.monotonic(), record["scope"])
+            if not res.get("omit"):
+                SCOPES[(user, session_id)] = (time.monotonic(), record["scope"])
             if len(SCOPES) > 512:
                 SCOPES.popitem(last=False)
-        if res.get("omit"):
-            record["omit"] = True
+        record["omit"] = bool(not res or res.get("omit") or not retain)
         decision = res.get("decision")
         if decision is not None:
             record["decision"] = decision

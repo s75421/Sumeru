@@ -247,7 +247,11 @@ def dispatch(r):
             "別記|不要記|不必記|不用記|別存|不用存|不要存|不要收錄|不記錄|不留紀錄", e["text"]
         )
     )
-    if omit:
+    from .retention import retain
+
+    # Preserve the existing 4.5 opt-out floor. Omission is a retention
+    # decision only. Work evidence is looked up separately, without capture.
+    if omit or not retain(e):
         return {"status": "omitted", "omit": True}
     try:
         ctx = operate(data, user, e)

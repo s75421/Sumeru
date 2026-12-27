@@ -93,6 +93,14 @@ def selected(q):
     return None
 
 
+def declined(q):
+    return re.search(
+        r"(?:不要|不必|不用|別|勿)(?:再)?(?:查|找|用|依|照|套用)|忘掉|清除記憶|撤銷記憶|forget",
+        q,
+        re.I,
+    )
+
+
 def recall(c, root, event):
     q = event["text"]
     if (
@@ -101,11 +109,7 @@ def recall(c, root, event):
         or len(q) > 620
         or HEADER.match(q)
         or not ASK.search(q)
-        or re.search(
-            r"(?:不要|不必|不用|別|勿)(?:再)?(?:查|找|用|依|照|套用)|忘掉|清除記憶|撤銷記憶|forget",
-            q,
-            re.I,
-        )
+        or declined(q)
     ):
         return
     code = selected(q)
@@ -120,8 +124,17 @@ def recall(c, root, event):
     ).fetchall()
     if not rows or len(rows) > 16:
         return
+    # The older unscoped route cannot relax a work-space binding.
+    scoped = c.execute("SELECT 1 FROM sqlite_master WHERE name='work46'").fetchone()
     reminders = []
     for row in rows:
+        if (
+            scoped
+            and c.execute(
+                "SELECT 1 FROM work46 WHERE event=? AND space<>''", (row["id"],)
+            ).fetchone()
+        ):
+            return
         if (
             row["kind"] != "user"
             or row["project"] not in ("", "一般")

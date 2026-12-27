@@ -124,3 +124,90 @@ class AdapterTests(unittest.TestCase):
             self.assertFalse(
                 m.store.one("select count(*) from agent37 where body like '%97431102%'")
             )
+
+    def test_blank_cell_from_actual_file(self):
+        pre = self.host.hooks["pre_llm_call"][0]
+        post = self.host.hooks["post_llm_call"][0]
+        transform = self.host.hooks["transform_tool_result"][0]
+        pre(
+            session_id="first",
+            turn_id="one",
+            platform="cli",
+            user_message="FX-783 的內襯就用亞麻。",
+        )
+        post("first", "one", assistant_response="ok")
+        path = self.home / "items.csv"
+        path.write_text("編號,內襯\nFX-783,\n", encoding="utf8")
+        pre(
+            session_id="second",
+            turn_id="two",
+            platform="cli",
+            user_message=f"幫忙補上 {path} 那個空格。",
+        )
+
+        def read(text):
+            return transform(
+                tool_name="read_file",
+                args={"path": str(path)},
+                result=json.dumps({"total_lines": 2, "content": text}),
+                status="ok",
+                session_id="second",
+                turn_id="two",
+            )
+
+        self.assertIsNone(read("1|編號,內襯\n2|FX-784,"))
+        content = "1|編號,內襯\n2|FX-783,"
+        result = json.loads(read(content))
+        self.assertEqual(result["content"], content)
+        self.assertIn("亞麻", result["須彌芥原話"])
+        self.assertIsNone(read(content))
+        self.assertEqual(path.read_text("utf8"), "編號,內襯\nFX-783,\n")
+        post("second", "two", assistant_response="ok")
+
+    def test_selection_and_one_turn_privacy(self):
+        pre = self.host.hooks["pre_llm_call"][0]
+        post = self.host.hooks["post_llm_call"][0]
+        hooks = sys.modules[self.worker.__package__ + ".hooks"]
+        focus = dict(object_id="FX-783", field="內襯", version="v1", workspace="shop")
+        self.assertFalse(hooks.set_work_focus("work", dict(focus, value="test")))
+        pre(
+            session_id="first",
+            turn_id="one",
+            platform="cli",
+            user_message="FX-783 的內襯就用亞麻。",
+        )
+        post("first", "one", assistant_response="ok")
+        self.assertTrue(hooks.set_work_focus("work", focus, retain=False))
+        r = pre(
+            session_id="work", turn_id="two", platform="cli", user_message="幫忙填這格。9876123"
+        )
+        self.assertIn("亞麻", r["context"])
+        post("work", "two", assistant_response="9991155")
+        r = pre(session_id="work", turn_id="three", platform="cli", user_message="這格呢？")
+        self.assertNotIn("亞麻", str(r))
+        post("work", "three", assistant_response="ok")
+        self.host.stop()
+        with Memory(next(self.home.glob("standalone/memory3/passive/cli*.sqlite3"))) as m:
+            self.assertEqual(
+                m.store.one(
+                    "select count(*) from agent37 where body like '%9876123%' or body like '%9991155%'"
+                ),
+                0,
+            )
+
+    def test_shared_sender_does_not_consume_others_opt_out(self):
+        hooks = sys.modules[self.worker.__package__ + ".hooks"]
+        self.assertTrue(
+            hooks.set_work_focus("shared", None, platform="gateway", sender_id="a", retain=False)
+        )
+        for who in ("b", "a"):
+            pre = self.host.hooks["pre_llm_call"][0]
+            pre(
+                session_id="shared",
+                turn_id=who,
+                platform="gateway",
+                sender_id=who,
+                user_message="普通的工作交代。",
+            )
+            self.assertEqual(hooks.turn("shared", turn_id=who)["omit"], who == "a")
+            self.host.hooks["post_llm_call"][0]("shared", who, assistant_response="ok")
