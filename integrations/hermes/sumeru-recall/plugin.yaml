@@ -1,19 +1,20 @@
 manifest_version: 2
 api_version: 1
 name: sumeru-recall
-version: 4.0.1
+version: 4.1.0
 kind: standalone
-description: 須彌芥 4.0 獨立記憶查詢及原件回條
+requires_hermes: ">=1.1.1"
+description: 須彌芥 4.1 獨立記憶查詢及原件回條
 provides_tools:
   - sumeru_recall
 provides_hooks:
-  - pre_llm_call
+  - agent_loop_stopped
+  - on_skill_lifecycle
+  - post_compaction
   - post_llm_call
   - post_tool_call
+  - pre_llm_call
+  - subagent_start
+  - subagent_stop
   - transform_llm_output
   - transform_tool_result
-  - post_compaction
-  - subagent_stop
-  - on_skill_lifecycle
-  - agent_loop_stopped
-  - subagent_start

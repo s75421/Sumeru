@@ -15,6 +15,18 @@ BASE = Path(os.environ.get("SUMERU_HOME") or Path.home() / ".sumeru").expanduser
 PY = os.environ.get("SUMERU_PYTHON") or sys.executable
 
 
+PROFILE = Path(__file__).resolve().parents[2]
+LINK = PROFILE / "sumeru-link.json"
+if Path(__file__).resolve().parent.parent.name == "plugins" and LINK.is_file():
+    settings = json.loads(LINK.read_text(encoding="utf-8"))
+    if settings.get("schema") != 1:
+        raise ValueError("Unknown Sumeru link format")
+    BASE = Path(settings["home"])
+    PY = Path(settings["python"])
+    if not BASE.is_absolute() or not PY.is_absolute() or not PY.is_file():
+        raise ValueError("Sumeru runtime missing. Reconnect in the desktop app.")
+
+
 def dump(x):
     return json.dumps(x, ensure_ascii=False, separators=(",", ":"))
 
@@ -25,6 +37,17 @@ LOG = logging.getLogger(__name__)
 
 def sha(x):
     return hashlib.sha256(x.encode("utf8")).hexdigest()
+
+
+def environment():
+    env = dict(os.environ)
+    if Path(__file__).resolve().parent.parent.name == "plugins" and LINK.is_file():
+        env.update(
+            SUMERU_HOME=str(BASE),
+            SUMERU_MODELS=str(BASE / "standalone" / "models"),
+            SUMERU_LIBRARY=str(BASE / "library"),
+        )
+    return env
 
 
 class Client:
@@ -65,6 +88,7 @@ class Client:
                         stdin=subprocess.PIPE,
                         stdout=subprocess.PIPE,
                         stderr=subprocess.DEVNULL,
+                        env=environment(),
                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                         bufsize=65536,
                     )
@@ -103,6 +127,7 @@ class Client:
                     input=line,
                     capture_output=True,
                     timeout=timeout,
+                    env=environment(),
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
                 if once.returncode:

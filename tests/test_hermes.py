@@ -44,7 +44,9 @@ class AdapterTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         name = "sumeru_test_" + uuid4().hex
-        spec = importlib.util.spec_from_file_location(name, PLUGIN / "__init__.py")
+        spec = importlib.util.spec_from_file_location(
+            name, PLUGIN / "host.py", submodule_search_locations=[str(PLUGIN)]
+        )
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module
 
@@ -56,9 +58,9 @@ class AdapterTests(unittest.TestCase):
         self.addCleanup(remove_modules)
         spec.loader.exec_module(module)
         self.host = Host()
-        module.register(self.host)
+        module.register_legacy(self.host)
         self.addCleanup(self.host.stop)
-        self.worker = module.client
+        self.worker = sys.modules[name + ".client"]
 
     def test_manifest_and_sort(self):
         declared = (PLUGIN / "plugin.yaml").read_text("utf8").split("provides_hooks:")[1]

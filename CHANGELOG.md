@@ -1,5 +1,11 @@
 # 版本紀錄
 
+## 4.1.0 · Windows preview
+
+- Added a three-language first-run lookup, per-profile Hermes discovery, explicit plugin setup, registry and worker verification, backups and disconnect.
+- Migrated the adapter to the typed public Hermes SDK tested with 1.1.1. The core remains independent. No migration of chat history or model weights.
+- Added [paired evaluation and limitations](docs/4.1.md), a feedback form and walkthroughs.
+
 ## 4.0.1
 
 - 將首次開庫和建立索引置於同一筆交易，避免同時啟動時誤認舊庫。

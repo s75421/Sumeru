@@ -1,0 +1,35 @@
+name: 試用回報 / 使用反馈 / Trial report
+description: 回報安裝、Hermes 接入或記憶檢索問題 / Report a reproducible problem
+title: "[Trial] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        公開回報請使用虛構資料。不要貼金鑰、私人對話、完整本機路徑、資料庫或設定檔。
+        请使用虚构示例，避免上传账号、私密文件或配置。
+        Public issue. Use invented examples. Remove credentials, names, local paths, chats and private data. Report sensitive issues through the process in SECURITY.md.
+  - type: dropdown
+    id: area
+    attributes:
+      label: 哪一步？ / 哪一步？ / Where?
+      options:
+        - Download or install / 下載安裝
+        - Start or stop / 啟動關閉
+        - Connect or disconnect / 接入解除
+        - Recall and citations / 檢索引文
+        - Wrong, missing or distracting context / 漏記或干擾
+        - Other / 其他
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: 系統及版本 / 系统和版本 / OS, Sumeru and Hermes versions
+      placeholder: Windows 11 x64, Sumeru 4.1.0, Hermes 1.1.1
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 重現步驟、預期和實際結果 / 复现步骤、预期及结果 / Steps, expected and actual results
+      description: 若與記憶有關，請用假資料舉例。 / 请用虚构数据。 / Include a fictional correction and the answer you got.
+    validations:
+      required: true

@@ -32,11 +32,21 @@ class View:
         self.path = path
         self.busy = False
         self.events = queue.Queue()
-        root.title("須彌芥 4.0　｜　獨立外部記憶")
+        root.title("須彌芥 4.1　｜　獨立外部記憶")
         root.geometry(
             f"{min(1100, root.winfo_screenwidth() - 30)}x{min(860, root.winfo_screenheight() - 85)}"
         )
-        root.minsize(780, 560)
+        root.minsize(
+            min(root.winfo_screenwidth() - 30, 900), min(root.winfo_screenheight() - 85, 660)
+        )
+        # Keep controls reachable on scaled displays and short laptop screens.
+        scale = min(
+            float(root.tk.call("tk", "scaling")),
+            1.5,
+            (root.winfo_screenheight() - 95) / 480,
+            (root.winfo_screenwidth() - 40) / 700,
+        )
+        root.tk.call("tk", "scaling", max(1.0, scale))
         style = ttk.Style(root)
         style.theme_use("clam")
         root.option_add("*Font", "{Microsoft JhengHei UI} 10")
@@ -58,7 +68,7 @@ class View:
         self.status = tk.StringVar(value="可直接搜尋，也可在「新增記憶」保存原話或檔案。")
         tk.Label(
             root,
-            text="  須彌芥   /   4.0     獨立外部記憶",
+            text="  須彌芥   /   4.1     獨立外部記憶",
             anchor="w",
             bg="#163f3c",
             fg="#f4fcf9",
@@ -228,7 +238,7 @@ class View:
         self.out = self.box(note, 22)
         self.label(
             manage,
-            "各項操作只作用於 4.0 獨立記憶庫。同步會從須彌芥舊文件庫複製新資料，保留舊版本。",
+            "各項操作只作用於 4.1 獨立記憶庫。同步會從須彌芥舊文件庫複製新資料，保留舊版本。",
         )
         line = self.line(manage)
         for name, cmd in [
@@ -256,6 +266,13 @@ class View:
         self.root.report_callback_exception = lambda exc, val, tb: self.status.set(
             "請檢查輸入　" + str(val)
         )
+        from .config import data_home
+        from .start import Start
+
+        self.start = Start(self)
+        if self.path is None:
+            data_home().mkdir(parents=True, exist_ok=True)
+            (data_home() / "desktop-started").touch()
         self.root.after(110, self.poll)
 
     def memory_toolbar(self):
@@ -265,7 +282,7 @@ class View:
         self.marker = self.main_file.parent / "passive-paused"
         line = self.line(self.root)
         self.label(line, "記憶庫", False)
-        self.banks = ttk.Combobox(line, width=26, state="readonly", postcommand=self.refresh_banks)
+        self.banks = ttk.Combobox(line, width=19, state="readonly", postcommand=self.refresh_banks)
         self.banks.pack(side="left", padx=5)
         self.refresh_banks()
         self.banks.current(0)
@@ -276,6 +293,7 @@ class View:
         self.context_button.pack(side="left", padx=2)
         self.passive = ttk.Button(line, command=self.toggle_passive)
         self.passive.pack(side="left", padx=4)
+        self.button(line, "Hermes", lambda: self.book.select(self.start.tab))
         self.refresh_marker()
 
     def load_receipts(self):

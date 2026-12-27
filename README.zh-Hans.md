@@ -4,11 +4,27 @@
 
 **把原话保存在模型外，用一小段有出处的记忆，把事情接着做下去。**
 
-[互动导览](https://s75421.github.io/Sumeru/#zh-Hans/0) · [下载 4.0.1](https://github.com/s75421/Sumeru/releases/tag/v4.0.1) · [实测与版本说明](docs/4.0.1.zh-Hans.md) · [许可说明](NOTICE.md)
+[互动导览](https://s75421.github.io/Sumeru/#zh-Hans/0) · [下载 4.1.0](https://github.com/s75421/Sumeru/releases/tag/v4.1.0) · [实测与版本说明](docs/4.1.md) · [许可说明](NOTICE.md)
 
 须弥芥是独立的本地外部记忆系统。你可以自己查、用 Python 接入其他工具，或让 Hermes 在对话中找回原文。数据保存在 SQLite，核心可离线使用，无需显卡或语言模型。更换模型时，保留数据库和查询接口即可沿用记录。
 
-> 4.0.1 候选版。桌面和口语规则以繁体中文为主。Windows 安装文件由项目自签。开源许可证待定。
+> 4.1.0 候选版。桌面和口语规则以繁体中文为主。Windows 安装文件由项目自签。开源许可证待定。
+
+[安装 Windows 版](https://github.com/s75421/Sumeru/releases/download/v4.1.0/Sumeru-4.1.0-Setup-x64.exe) · [看操作短片](https://s75421.github.io/Sumeru/Sumeru-zh-Hans.mp4) · [查看对照结果](docs/4.1.md) · [使用反馈](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
+
+### 让 Hermes 找回后来改过的那句话
+
+“A-484 改成 1234 件。”“等一下，新表作废。”只记得数字可能出错。在入门页点“试查 A-484”，就能在临时库看见三句原话。这一步不需要模型。
+
+1. 安装后打开须弥芥。如果已有原生 Windows Hermes，选择配置目录，点“接入 Hermes”，核对路径后确认。
+2. 看到排序验证成功后，重新打开已经运行的 Hermes。先用虚构内容试用。停用时点“解除接入”，再重启 Hermes。卸载前请先解除。
+3. 在 Hermes 1.1.1 和本机 Qwen4 上，144 组受控工单从 88 组答对提高到 137 组，也有 3 组反而退步。这组重放历史记录，另有原生压缩后按实际 CSV 验收的工作测试，两组结果分开报告。
+
+插件会在本机保存新对话和部分工具结果，检索片段可能交给你设置的模型服务。程序不会替你重启 Hermes。
+
+**原生压缩后，接入组交对的 CSV 更少。** 请核对实际文件。新开对话也不要假设它会自动找到每条记录。
+
+![Sumeru 4.1 · Hermes](https://s75421.github.io/Sumeru/Sumeru-zh-Hans.png)
 
 ## 名字的由来
 
@@ -34,9 +50,9 @@
 
 ### Windows x64
 
-[下载 Windows x64 安装向导](https://github.com/s75421/Sumeru/releases/download/v4.0.1/Sumeru-4.0.1-Setup-x64.exe) · [校验码 (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v4.0.1/Sumeru-4.0.1-Setup-x64.sha256.txt)
+[下载 Windows x64 安装向导](https://github.com/s75421/Sumeru/releases/download/v4.1.0/Sumeru-4.1.0-Setup-x64.exe) · [校验码 (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v4.1.0/Sumeru-4.1.0-SHA256.txt)
 
-Windows 10／11 x64 可直接运行 `Sumeru-4.0.1-Setup-x64.exe`。安装向导有繁中、简中和英文，已包含 Python，无需输入命令。桌面界面以繁中为主。此版本使用独立记忆库，不会自动接入 Hermes。
+Windows 10／11 x64 安装包包含 Python。安装程序和入门页提供三种语言，其他桌面页面主要使用繁体中文。
 
 **项目自签。** 安装文件带有 SHA-256 数字签名和时间戳，Windows 仍可能显示“未知发布者”。自签无法由公共证书机构确认发布者身份。请核对下方指纹和文件校验码，无需安装证书。
 
@@ -51,10 +67,10 @@ Windows 10／11 x64 可直接运行 `Sumeru-4.0.1-Setup-x64.exe`。安装向导�
 在空白测试文件夹中，使用独立的 Python 3.11 或 3.12 环境。SQLite 需要支持 FTS5、trigram 和 JSON。
 
 - **自己使用**　下载 `.whl`，在下载目录运行下方命令。桌面界面另需 Tk，可用 `python -m sumeru gui` 打开。
-- **接入 Hermes 或复测**　下载 `Sumeru-4.0.1-source.zip`，解压进入 `Sumeru`，将第一行换成 `python -m pip install .`。安装构建工具可能需要联网。
+- **接入 Hermes 或复测**　下载 `Sumeru-4.1.0-source.zip`，解压进入 `Sumeru`，将第一行换成 `python -m pip install .`。安装构建工具可能需要联网。
 
 ```sh
-python -m pip install ./sumeru_external_memory-4.0.1-py3-none-any.whl
+python -m pip install ./sumeru_external_memory-4.1.0-py3-none-any.whl
 python -m sumeru demo
 ```
 
@@ -111,7 +127,7 @@ python -m sumeru --db trial.sqlite3 bundle --project 交接 --query 新表
 
 例如，先把 T（25 元）、A（4 元）按金额从小到大排，得到 `A → T`。把核对过的做法套到下一张列顺序不同的表，U（4 元）、F（2 元）会重新排成 `F → U`。这项测试的排序规则明确，不能据此断言什么工作都能自动学会。
 
-### 如何接入 Hermes
+### 从源码手动接入 Hermes（Windows 安装版可跳过）
 
 1. 启动测试用 Hermes 前，把 `SUMERU_HOME` 指向空文件夹，`SUMERU_PYTHON` 指向已安装核心的 Python 可执行文件完整路径。
 2. 将源码里的 `integrations/hermes/sumeru-recall` 整个复制到测试配置的 `plugins` 目录。启用后检查 `sumeru_recall` 工具。

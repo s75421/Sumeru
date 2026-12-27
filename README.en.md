@@ -4,11 +4,27 @@
 
 **Store the originals outside the model. Bring back a short, traceable excerpt to pick up where you left off.**
 
-[Interactive guide](https://s75421.github.io/Sumeru/#en/0) · [Download 4.0.1](https://github.com/s75421/Sumeru/releases/tag/v4.0.1) · [Tests and release notes](docs/4.0.1.en.md) · [Licensing](NOTICE.md)
+[Interactive guide](https://s75421.github.io/Sumeru/#en/0) · [Download 4.1.0](https://github.com/s75421/Sumeru/releases/tag/v4.1.0) · [Tests and release notes](docs/4.1.md) · [Licensing](NOTICE.md)
 
 Sumeru is an independent local memory store. Search records yourself, call the Python API or let Hermes retrieve evidence during a conversation. The SQLite core works offline without a GPU or language model. Keep your database and reconnect your tools when you change models.
 
-> 4.0.1 release candidate. The desktop and language rules focus on Traditional Chinese. An open-source license has yet to be chosen. The Windows installer is self-signed by the project.
+> 4.1.0 Windows preview. The desktop and language rules focus on Traditional Chinese. An open-source license has yet to be chosen. The Windows installer is self-signed by the project.
+
+[Windows setup](https://github.com/s75421/Sumeru/releases/download/v4.1.0/Sumeru-4.1.0-Setup-x64.exe) · [Watch the guide](https://s75421.github.io/Sumeru/Sumeru-en.mp4) · [Results and limits](docs/4.1.md) · [Report a problem](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
+
+### Bring back the correction after a long Hermes chat
+
+“Change A-484 to 1,234 units.” Then, “Cancel that revision.” Remembering just the number could ship the wrong order. Click **Find A-484** in the startup tab to retrieve the three original quotes from a temporary vault. No model needed.
+
+1. Install and open Sumeru. If you already use native Windows Hermes, select your profile, click **Connect Hermes** and confirm the paths.
+2. After the sorting check passes, restart any running Hermes session yourself. Try fictional data first. Use **Disconnect** before uninstalling and restart Hermes after disconnecting.
+3. With Hermes 1.1.1 and local Qwen4, strict passes went from 88 to 137 across 144 paired tickets, with three regressions. This trial replayed history. The separate file trial scores actual CSVs after native compaction.
+
+The adapter can save new chats and some tool results locally. Retrieved excerpts may reach your configured model provider. Sumeru never restarts Hermes for you.
+
+**Fewer CSVs passed after native compaction with Sumeru enabled.** Inspect the actual files. A fresh chat may not recall a past decision automatically.
+
+![Sumeru 4.1 · Hermes](https://s75421.github.io/Sumeru/Sumeru-en.png)
 
 ## Where the name comes from
 
@@ -34,9 +50,9 @@ Without the cancellation, an obsolete number can look current. An extra sheet wi
 
 ### Windows x64
 
-[Download the Windows x64 installer](https://github.com/s75421/Sumeru/releases/download/v4.0.1/Sumeru-4.0.1-Setup-x64.exe) · [Checksum (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v4.0.1/Sumeru-4.0.1-Setup-x64.sha256.txt)
+[Download the Windows x64 installer](https://github.com/s75421/Sumeru/releases/download/v4.1.0/Sumeru-4.1.0-Setup-x64.exe) · [Checksum (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v4.1.0/Sumeru-4.1.0-SHA256.txt)
 
-Run `Sumeru-4.0.1-Setup-x64.exe` on Windows 10 or 11 x64. The installer offers Traditional Chinese, Simplified Chinese and English. Python is included, no commands required. The desktop UI is mainly in Traditional Chinese. It starts with a separate data folder and leaves Hermes untouched.
+Windows 10/11 x64 setup includes Python. The installer and first-run page are trilingual. Other desktop tabs use Traditional Chinese.
 
 **Self-signed by the project.** The installer has a SHA-256 Authenticode signature and a timestamp. Windows may report an unknown publisher. No public certificate authority has verified this identity. Compare the certificate fingerprint and file checksum. You do not need to install the certificate.
 
@@ -51,10 +67,10 @@ Signing certificate SHA-256 (DER)　`BCDD8E53DFAB43E13D34F972C65F65E1143A3137931
 Use an empty test folder and a Python 3.11 or 3.12 virtual environment. SQLite needs FTS5, the trigram tokenizer and JSON support.
 
 - **Desktop or terminal**　Download the wheel and run the commands below in its folder. For the desktop interface, install Tk and run `python -m sumeru gui`.
-- **Hermes or tests**　Extract `Sumeru-4.0.1-source.zip`, enter `Sumeru` and replace the first command with `python -m pip install .`. Building from source may require downloads.
+- **Hermes or tests**　Extract `Sumeru-4.1.0-source.zip`, enter `Sumeru` and replace the first command with `python -m pip install .`. Building from source may require downloads.
 
 ```sh
-python -m pip install ./sumeru_external_memory-4.0.1-py3-none-any.whl
+python -m pip install ./sumeru_external_memory-4.1.0-py3-none-any.whl
 python -m sumeru demo
 ```
 
@@ -111,7 +127,7 @@ Of 96 fixed Traditional Chinese cases, 32 required a name. Sumeru filled 20 corr
 
 Sort T (25) and A (4) by amount, lowest first. The result is `A → T`. Reuse the checked method on a new sheet with swapped columns, U (4) and F (2). It recomputes `F → U`. This works for a specified operation. It does not demonstrate general learning.
 
-### Connect Hermes
+### Manual source install for Hermes (skip this with Windows setup)
 
 1. Before starting a test profile, set `SUMERU_HOME` to an empty folder and `SUMERU_PYTHON` to the full path of the Python executable with Sumeru installed.
 2. Copy the entire `integrations/hermes/sumeru-recall` directory from the source archive into the profile’s `plugins` directory. Enable it and check that `sumeru_recall` is available.
