@@ -1,1 +1,0 @@
-"""Optional original-document index."""
