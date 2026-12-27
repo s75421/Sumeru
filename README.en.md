@@ -1,60 +1,116 @@
-# Sumeru · 須彌芥
+# Sumeru · 須彌芥　·　Mount Sumeru in a mustard seed
 
 [繁體中文](README.md) · [简体中文](README.zh-Hans.md) · **English**
 
-**Give an AI assistant a way to look up what was said. Keep the original within reach so you can check what it missed.**
+**Store the originals outside the model. Bring back a short, traceable excerpt to pick up where you left off.**
 
-You told your assistant, “Zhu was in charge. Later, Xiaohe took over.” After a long conversation gets compressed, the assistant remembers only Zhu. To spot the handover, you need **both sentences**.
+[Interactive guide](https://s75421.github.io/Sumeru/#en/0) · [Download 4.0.1](https://github.com/s75421/Sumeru/releases/tag/v4.0.1) · [Tests and release notes](docs/4.0.1.en.md) · [Licensing](NOTICE.md)
 
-Sumeru stores original records, sources and dates in its own local SQLite database. Search it yourself or pass a short, traceable excerpt to an assistant. When you switch models, keep the database and reconnect the tools. No model training is involved.
+Sumeru is an independent local memory store. Search records yourself, call the Python API or let Hermes retrieve evidence during a conversation. The SQLite core works offline without a GPU or language model. Keep your database and reconnect your tools when you change models.
 
-> **4.0.1 release candidate** · [Changes and test results](docs/4.0.1.en.md) · [Distribution notes](NOTICE.md)
->
-> This guide covers the source and the Python wheel. The Windows portable build is under review for third-party redistribution. No open-source license has been selected for Sumeru.
+> 4.0.1 release candidate. The desktop and language rules focus on Traditional Chinese. An open-source license has yet to be chosen. The Windows portable build is not distributed.
 
-## Try it in a minute
+## Where the name comes from
 
-The core runs offline without a GPU, a model or Hermes. Use a separate Python 3.11 or 3.12 environment with SQLite FTS5, the trigram tokenizer and JSON support.
+The idea began in a conversation with GPT about memory. Conversations and documents keep growing, but a model can read only so much at once. Could a tiny mustard seed hold an entire mountain?
 
-- For the desktop or command line, run these commands in the folder containing the wheel.
-- For the Hermes adapter, tests and source, extract `Sumeru-4.0.1-source.zip`, enter `Sumeru` and replace the first command with `python -m pip install .`. A source install may download build tools.
+An early draft, *Sumeru Context Space v0.1*, called this image 芥子納須彌. Mount Sumeru stands for the records you keep. The seed is a small reference that leads back to them. Give the assistant a short excerpt now and open the original when you need to check it.
+
+Our goal is to help even a modest assistant show its work. Quote the record, show conflicting accounts side by side and say what remains unknown.
+
+## The box number is correct. Can you ship it?
+
+After the conversation was compressed, the user asked for the box number for A-484 on the new sheet. The adapter returned three excerpts in order. Look at the last one.
+
+1. The old sheet lists both A-4841 and A-484. The latter maps to 0333.
+2. The new sheet lists 1234 for A-484.
+3. **Cancel the new sheet. Void the whole thing. Do not ship yet.**
+
+1234 appears in the record, but the sheet was canceled. No one reinstated the old sheet. Ask which one is valid before shipping. This example uses simulated Hermes events and the actual adapter and worker. It checks the input to the model. No model answered the question. [Reproduce the handover](tests/test_hermes.py)
+
+Without the cancellation, an obsolete number can look current. An extra sheet with a similar code can send the reader to the wrong row. Sumeru uses rules to select excerpts and flag risks. The rules can miss context.
+
+## Try it locally
+
+Use an empty test folder and a Python 3.11 or 3.12 virtual environment. SQLite needs FTS5, the trigram tokenizer and JSON support.
+
+- **Desktop or terminal**　Download the wheel and run the commands below in its folder. For the desktop interface, install Tk and run `python -m sumeru gui`.
+- **Hermes or tests**　Extract `Sumeru-4.0.1-source.zip`, enter `Sumeru` and replace the first command with `python -m pip install .`. Building from source may require downloads.
 
 ```sh
 python -m pip install ./sumeru_external_memory-4.0.1-py3-none-any.whl
 python -m sumeru demo
 ```
 
-Look for `"verified": true` and `[0, 18]`. The demo recovered the original Chinese sentence about a temporary pass. The range starts at character zero and ends just before character 18. The temporary database is removed on exit. If Tk is available, `python -m sumeru gui` opens the desktop app.
-
-## See a complete quote next to an empty field
-
-Run this in an empty, writable test directory. It leaves `trial.sqlite3` so you can revisit the example. The input stays in Traditional Chinese to exercise the same rules. The field `負責人` means “person in charge”. The speaker names 小竹 first and then replaces them with 小禾.
+Look for `"verified": true` and `[0, 18]`. The demo found the exact text and its offsets, then removed its temporary data. The next example saves a new sheet and a cancellation in `trial.sqlite3`. The input is in Traditional Chinese.
 
 ```sh
-python -m sumeru --db trial.sqlite3 record "負責人是小竹。後來換成小禾。" --project 展覽
-python -m sumeru --db trial.sqlite3 search 小禾 --project 展覽 --lexical
-python -m sumeru --db trial.sqlite3 timeline 負責人 --project 展覽
-python -m sumeru --db trial.sqlite3 bundle --field 負責人 --project 展覽
+python -m sumeru --db trial.sqlite3 record "新表，代碼 A-484 的箱號是 1234。" --project 交接
+python -m sumeru --db trial.sqlite3 record "新表取消，整份作廢，先不要出貨。" --project 交接
+python -m sumeru --db trial.sqlite3 bundle --project 交接 --query 新表
 ```
 
-| Where to look | What to expect |
-| --- | --- |
-| `search` → `excerpt` | Both sentences, with character and byte offsets for the quote. |
-| `timeline` → `values` | An empty list, `[]`. The second sentence omits the field name, so the change awaits review. |
-| `bundle` → `context` | Both sentences are ready to show the model. You asked for the field without giving it either name. |
+Look in `context` for both `1234` and `作廢` (void). This literal query finds both records because each contains `新表` (new sheet).
 
-If a search misses, check the project, time range and whether the source was recorded. A verified quote establishes what the record says. The speaker could have been mistaken and the model may misread it. Confirm the latest decision before acting on it.
+## What if two people disagree and space is tight?
 
-## Connect an assistant
+One person named Xiaozhu as the lead. Another named Xiaohe. We changed only the character budget for the same project and field.
 
-- **Check the dates.** When a change took effect can differ from when you learned about it. The [two-clock example](docs/usage.md) reconstructs both views. Inspect each source if accounts conflict.
-- **Keep the evidence.** Retain the original request and use `verify_packet` before passing a bundle to a model. An incomplete bundle needs a closer look. Similarity suggestions are separate leads. Semantic search requires optional dependencies and compatible local weights.
-- **Test Hermes separately.** Install the core, set `SUMERU_HOME` to an empty test folder and `SUMERU_PYTHON` to the full path of that Python executable. Copy `sumeru-recall` from the [adapter folder](integrations/hermes/README.md) into the test profile's `plugins` directory, enable it and look for `sumeru_recall`. Revoke a fictional instruction and check whether the cancellation survives compression. Installing the core alone leaves other chat histories untouched.
+- **5 characters**　The system returns an empty excerpt and asks for more space. Both records remain in the vault. `complete=false`
+- **900 characters**　Both statements appear, marked as conflicting. You can check each source before choosing a lead. `complete=true`
 
-## Your data
+This budget counts characters. `complete` covers the selected excerpts only. Keep the original request and pass it to `verify_packet` for a fresh check.
 
-The default directory is `~/.sumeru`. Set `SUMERU_HOME` to change it or use `--db` for a single database. Stored originals can be recovered. There is no built-in database encryption. Keep backups separate and share clean distribution files only. If Hermes uses a remote model, retrieved text may travel with the request.
+## Which correction can fill the field automatically?
 
-Guides are available in Traditional Chinese, Simplified Chinese and English. The desktop UI, most technical references and the automatic language rules primarily use Traditional Chinese.
+These two Traditional Chinese examples have the same intended handover. Only the first repeats the field name.
 
-[Python API example](docs/quickstart.md) · [Upgrades](docs/four.md) · [Architecture](docs/architecture.md) · [Tests](CONTRIBUTING.md) · [Reporting problems](SECURITY.md) · [Changelog](CHANGELOG.md) · [Packaging](docs/release.md)
+- “負責人是小竹。更正，負責人改成小禾。”　“Xiaozhu is the lead. Correction, the lead is now Xiaohe.” The field contains Xiaohe. The source is retrievable.
+- “負責人是小竹。後來換成小禾。”　“Xiaozhu is the lead. Xiaohe took over later.” The field stays empty. Looking up 負責人 still retrieves both sentences.
+
+Of 96 fixed Traditional Chinese cases, 32 required a name. Sumeru filled 20 correctly and missed 12. All 64 other fields stayed blank as expected. No wrong names were returned. All 12 missed cases retained the quote. This tests field extraction before any model answers. [Tests and release notes](docs/4.0.1.en.md)
+
+## The local vault
+
+| Task | What you can do | Reference |
+| --- | --- | --- |
+| **Recover a file or trace a quote** | Import and export original bytes by record ID. Text hits include character ranges and byte offsets when available. A filename alone cannot verify the contents of an image. | [`import · trace · export`](tests/test_preflight.py) |
+| **Reconstruct what was known** | A February handover was recorded in March. Set the effective date and the knowledge cutoff separately to explain why the earlier roster was used. | [`timeline · valid · known`](docs/usage.md) |
+| **Separate copies from conflicting reports** | Group records using origin, content and source family. Retain competing accounts. Three forwards may share one source. Independence still needs review. | [`evidence · timeline`](src/sumeru/vault/core.py) |
+| **Revise tags without losing the old ones** | Apply tags using term rules, revise them by hand, inspect past revisions or restore one. The original text stays intact. | [`taxonomy · versions`](tests/test_memory.py) |
+| **Search several vaults or browse research notes** | Limit the search by project and subject or search across vaults. The desktop research pane indexes selected Markdown and text folders. Local BGE or E5 weights and optional dependencies add semantic retrieval to text and tag search. | [`search · across · index`](docs/usage.md) |
+| **Fit context without losing corrections** | Set a character budget for excerpts. Conversation rules flag possible omissions and distracting sentences. They cannot predict how every model will respond. | [`bundle · forecast`](src/sumeru/context/selection.py) |
+| **Catch omissions in a text index** | Rescan current originals in scope to detect missed literal matches. Keep the request to verify a bundle again. Broad checks cost more time and cannot recover records never saved. | [`corroborate · verify_packet`](tests/test_preflight.py) |
+| **Audit and maintain the vault** | Compare a checkpoint, rebuild text indexes or back up the selected SQLite database. Back up other personal vaults, continuity data, external files and models separately. | [`checkpoint · audit · rebuild · backup`](docs/four.md) |
+
+## Advanced interfaces and optional Hermes adapter
+
+| Task | What you can do | Reference |
+| --- | --- | --- |
+| **Carry context across Hermes sessions** | The adapter can process messages, tool results, tasks and compaction events. Pause capture and automatic context separately. Some questions can be skipped. Keep a separate transcript if every turn matters. | [`sumeru_recall · post_compaction`](integrations/hermes/README.md) |
+| **Reuse a method and recompute the result** | Supported table operations include lookup, checks, comparison, sorting and rank changes. A verified sort can become a template for a new table with reordered columns. The test rejects duplicate keys. | [`compile_template · apply_template`](tests/test_hermes.py) |
+| **See where a model struggled** | When checkable deliverables exist, review outcomes by model and task specification. Past failures can prompt targeted checks. Records and methods carry over, but a new model needs its own evaluation. | [`receipts · limits · performance`](src/sumeru/conversation/focus.py) |
+
+### Reuse a method
+
+Sort T (25) and A (4) by amount, lowest first. The result is `A → T`. Reuse the checked method on a new sheet with swapped columns, U (4) and F (2). It recomputes `F → U`. This works for a specified operation. It does not demonstrate general learning.
+
+### Connect Hermes
+
+1. Before starting a test profile, set `SUMERU_HOME` to an empty folder and `SUMERU_PYTHON` to the full path of the Python executable with Sumeru installed.
+2. Copy the entire `integrations/hermes/sumeru-recall` directory from the source archive into the profile’s `plugins` directory. Enable it and check that `sumeru_recall` is available.
+3. Try the fictional handover. After compaction, check the retrieved context for `作廢`. Evaluate the assistant’s answer separately.
+
+The core alone does not monitor chats. Use separate data directories for different people. A host without sender IDs can share one identity across users.
+
+## Scope, privacy and limits
+
+The default directory is `~/.sumeru`. Set `SUMERU_HOME` to move it or `--db` to pick a single database. Databases have no built-in encryption. Remote models may receive the excerpts you send. Keep private databases out of shared packages.
+
+A verified excerpt shows what a source said. The speaker may be wrong. Sumeru cannot guarantee that a model will follow instructions, that every detail survives compaction or that more records improve performance.
+
+## Further reading
+
+Most technical references below are in Traditional Chinese. The Python quickstart is in English.
+
+[Python API](docs/quickstart.md) · [Time and semantic search](docs/usage.md) · [Hermes setup](integrations/hermes/README.md) · [Upgrades](docs/four.md) · [Architecture](docs/architecture.md) · [Testing](CONTRIBUTING.md) · [Reporting issues](SECURITY.md) · [Changelog](CHANGELOG.md) · [Packaging](docs/release.md)
