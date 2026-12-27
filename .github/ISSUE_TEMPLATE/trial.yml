@@ -18,6 +18,8 @@ body:
         - Connect or disconnect / 接入解除
         - Recall and citations / 檢索引文
         - Wrong, missing or distracting context / 漏記或干擾
+        - Same records, different wording or domain / 換問法或工作後失效
+        - Wrong file or false success / 檔案錯誤或誤報成功
         - Other / 其他
     validations:
       required: true
@@ -25,7 +27,7 @@ body:
     id: versions
     attributes:
       label: 系統及版本 / 系统和版本 / OS, Sumeru and Hermes versions
-      placeholder: Windows 11 x64, Sumeru 4.2.0, Hermes 1.1.1
+      placeholder: Windows 11 x64, Sumeru 4.3.0, Hermes 1.1.1
   - type: textarea
     id: reproduce
     attributes:
@@ -33,3 +35,18 @@ body:
       description: 若與記憶有關，請用假資料舉例。 / 请用虚构数据。 / Include a fictional correction and the answer you got.
     validations:
       required: true
+
+  - type: textarea
+    id: changed
+    attributes:
+      label: 哪裡一換就壞？ / 换什么会失败？ / What change breaks it?
+      description: "可選填。只用虛構內容。 / 选填。只用虚构内容。 / Optional. Use made-up data. Try the same facts with a second wording or another object. Note whether the original, model answer or file changed."
+      placeholder: |
+        Example / 範例
+        Record 1 — 【Practice】P-13 Edge Type = single
+        Correction — 【Practice】P-13 Edge Type changed to double
+        Question A — What is P-13 Edge Type?
+        Question B — Which edge did I end up choosing for P-13?
+        Expected — double
+        Reply A / B —
+        File contents, if applicable —

@@ -5,7 +5,16 @@ import json
 from sumeru.conversation.ledger import active_row
 from sumeru.conversation.seals import trust
 
+OBSERVED = {
+    "exact": "原答只回了對應值",
+    "mentioned": "原答提到該值，未判定含義",
+    "abstained": "有依據，模型仍答不確定",
+    "different": "未看到對應值，需人工核對",
+    "changed": "原件或條件已變，無法核對",
+}
 EFFECTS = {
+    "antecedent": "代名詞所指的上一筆",
+    "boundary": "決定回查時點的更正",
     "required": "拿掉會改變判定",
     "off_target": "別的對象或欄位",
     "competing_value": "舊值可能混淆",
@@ -13,6 +22,8 @@ EFFECTS = {
     "redundant": "重複或不改變結果",
 }
 STATES = {
+    "ambiguous": "無法確認是哪張工單",
+    "no_prior": "沒有明確舊值",
     "acknowledge": "只需回覆收到",
     "current": "本輪已有指示",
     "cancel": "已撤回",
@@ -64,6 +75,9 @@ def recent(store, project="", limit=12):
                 project=row["project"],
                 state=info["state"],
                 scope=info.get("scope", ""),
+                use=info.get("use", ""),
+                when=info.get("when", ""),
+                field=info.get("field", ""),
                 audit=audit,
             )
         )
@@ -78,6 +92,9 @@ def explain(rows):
     ]
     for row in rows:
         label = STATES.get(row["state"], row["state"])
+        label = "　".join(x for x in (row.get("field"), row.get("when"), label) if x)
+        if row.get("use") in OBSERVED:
+            label += "　／　" + OBSERVED[row["use"]]
         where = "（含其他對話）" if row["scope"] == "cross" else ""
         if any(x.get("hidden") for x in row["audit"]):
             label = "原句目前無法核對"

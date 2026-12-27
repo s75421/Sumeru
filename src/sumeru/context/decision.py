@@ -270,7 +270,7 @@ def contract(q, state):
     return dict(fields=["path", "bytes", "digest"], values=list(value), state=status)
 
 
-def decide(q, rows):
+def raw_decision(q, rows):
     """Pure selection. Rows are (event id, exact source text) in recording order."""
     if ACK.search(q) and len(q) < 220:
         return dict(state="acknowledge", audit=[], context="", kind="quiet")
@@ -292,6 +292,20 @@ def decide(q, rows):
         ]
         if len(set(order)) == 3 and list(dict.fromkeys(order)) != ["path", "bytes", "digest"]:
             return dict(state="unsupported", audit=[], context="", kind="quiet")
+    if not manifest:
+        from .spoken import choose, intent
+
+        goal = intent(q)
+        if goal:
+            found = choose(q, [(n, t) for n, t in rows if header(t) == tag], goal)
+            if found is not None:
+                return found
+        if not goal:
+            from .attributes import gather
+
+            open_record = gather(q, rows)
+            if open_record is not None:
+                return open_record
     code, label = target(q)
     if not manifest and not (code and label and HISTORY.search(q)):
         return
@@ -416,6 +430,20 @@ def decide(q, rows):
     )
 
 
+def decide(q, rows):
+    """Provide a literal field guide when a response has an explicit column order."""
+    result = raw_decision(q, rows)
+    if (
+        not result
+        or result.get("kind") in ("manifest", "spoken")
+        or not re.search(r"\bCSV\b", q, re.I)
+    ):
+        return result
+    from .columns import guide
+
+    return guide(q, result)
+
+
 def plan(c, root, event):
     from collections import defaultdict
 
@@ -430,20 +458,35 @@ def plan(c, root, event):
         r"截至|當時知道|在\s*\d{4}年|\d{4}-\d{2}-\d{2}", q
     ):
         return
-    if not idx or not tag or not project or re.search("[|；;]", tag) and not meta.get("subject"):
+    from .attributes import request
+    from .spoken import intent
+
+    spoken = intent(q) or request(q)
+    if (
+        (not spoken and (not idx or not tag or not project))
+        or re.search("[|；;]", tag)
+        and not meta.get("subject")
+    ):
         return
-    if not HISTORY.search(q) and not WRITE.search(q):
+    if not spoken and not HISTORY.search(q) and not WRITE.search(q):
         return
-    if not is_manifest(q) and not all(target(q)):
+    if not spoken and not is_manifest(q) and not all(target(q)):
         return
     # An explicit project header is mandatory to bridge sessions. Never search
     # another owner's database or resurrect an event outside a linked cutoff.
     scope = dict(window(c, root))
     cross = bool(len(tag) >= 3 and len(scope) == 1 and not event.get("no_cross"))
-    rows = c.execute(
-        "SELECT * FROM agent37 WHERE kind='user' AND project=? AND tid<>? ORDER BY id DESC LIMIT 129",
-        (project, event["turn"]),
-    ).fetchall()
+    if not tag:
+        # No project anchor: never leave the current conversation.
+        rows = c.execute(
+            "SELECT * FROM agent37 WHERE root=? AND kind='user' AND tid<>? ORDER BY id DESC LIMIT 129",
+            (root, event["turn"]),
+        ).fetchall()
+    else:
+        rows = c.execute(
+            "SELECT * FROM agent37 WHERE kind='user' AND project=? AND tid<>? ORDER BY id DESC LIMIT 129",
+            (project, event["turn"]),
+        ).fetchall()
     if len(rows) > 128:
         return dict(kind="quiet", state="overflow", audit=[], context="")
     notes = []

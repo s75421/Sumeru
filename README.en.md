@@ -4,13 +4,13 @@
 
 **Store the originals outside the model. Bring back a short, traceable excerpt to pick up where you left off.**
 
-[Interactive guide](https://s75421.github.io/Sumeru/#en/0) · [Download 4.2.0](https://github.com/s75421/Sumeru/releases/tag/v4.2.0) · [Tests and release notes](docs/4.2.md) · [Licensing](NOTICE.md)
+[Interactive guide](https://s75421.github.io/Sumeru/#en/0) · [Download 4.3.0](https://github.com/s75421/Sumeru/releases/tag/v4.3.0) · [Tests and release notes](docs/4.3.md) · [Licensing](NOTICE.md)
 
 Sumeru is an independent local memory store. Search records yourself, call the Python API or let Hermes retrieve evidence during a conversation. The SQLite core works offline without a GPU or language model. Keep your database and reconnect your tools when you change models.
 
-> 4.2.0 Windows preview. The desktop and language rules focus on Traditional Chinese. An open-source license has yet to be chosen. The Windows installer is self-signed by the project.
+> 4.3.0 Windows preview. The desktop and language rules focus on Traditional Chinese. An open-source license has yet to be chosen. The Windows installer is self-signed by the project.
 
-[Windows setup](https://github.com/s75421/Sumeru/releases/download/v4.2.0/Sumeru-4.2.0-Setup-x64.exe) · [Watch the guide](https://s75421.github.io/Sumeru/Sumeru-en.mp4) · [Results and limits](docs/4.2.md) · [Report a problem](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
+[Windows setup](https://github.com/s75421/Sumeru/releases/download/v4.3.0/Sumeru-4.3.0-Setup-x64.exe) · [Watch the guide](https://s75421.github.io/Sumeru/Sumeru-en.mp4) · [Results and limits](docs/4.3.md) · [Report a problem](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
 
 ### Bring back the correction after a long Hermes chat
 
@@ -24,9 +24,15 @@ The adapter can save new chats and some tool results locally. Retrieved excerpts
 
 **Which sentence matters?** Sumeru removes a correction and adds older alternatives back individually before the model sees the evidence. Select the personal vault and open 驗收回執 → 查看記憶取捨 to inspect event numbers and source excerpts. A change in evidence cannot predict every model error.
 
-**Check the file even after a confident reply.** For supported one-row CSV manifests, the adapter can reopen the file after Hermes writes it and compare source path, byte count and digest. A tool acknowledgement alone cannot earn a pass. See the [three-way evaluation and limits](docs/4.2.md).
+**Check the file even after a confident reply.** For supported one-row CSV manifests, the adapter can reopen the file after Hermes writes it and compare source path, byte count and digest. A tool acknowledgement alone cannot earn a pass. See the [three-way evaluation and limits](docs/4.3.md).
 
-![Sumeru 4.2 · Hermes](https://s75421.github.io/Sumeru/Sumeru-en.png)
+**Before or after a correction?** Try `【晚班排程】P-56 交給小文接。` followed by `【晚班排程】P-56 改成阿信。` Ask `【晚班排程】P-56 到底誰接？` in another chat under the same identity. The short record gives 阿信. Ask `【晚班排程】更改前 P-56 交給誰？` for 小文. A bare 之前 (“previously”) defaults to the latest assignment, which may differ from your intent. Without a project header this conversational check stays in the current chat.
+
+**The record arrived but the model said it didn't know.** Open 驗收回執 → 查看記憶取捨 to compare the source with the response status. For some ordinary questions the adapter appends a separate source note to an abstention and keeps the original answer. Recognized exact-format requests omit that note. A literal mention can be a denial. The rules cover a subset of Traditional Chinese and can miss new phrasing or resolve a reference incorrectly.
+
+**Try a field from your own work.** Record `【Packaging】P-13 Edge Type = single` and `【Packaging】P-13 Edge Type changed to double`. Ask `【Packaging】What is P-13 Edge Type?` The field comes from the evidence. There is no list of edge types. The vocabulary for interpreting relationships is limited, especially outside Traditional Chinese. Rephrasing, multiple objects or a nickname may break the match. [Check your own examples offline](docs/transfer.md).
+
+![Sumeru 4.3 · Hermes](https://s75421.github.io/Sumeru/Sumeru-en.png)
 
 ## Where the name comes from
 
@@ -52,7 +58,7 @@ Without the cancellation, an obsolete number can look current. An extra sheet wi
 
 ### Windows x64
 
-[Download the Windows x64 installer](https://github.com/s75421/Sumeru/releases/download/v4.2.0/Sumeru-4.2.0-Setup-x64.exe) · [Checksum (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v4.2.0/Sumeru-4.2.0-SHA256.txt)
+[Download the Windows x64 installer](https://github.com/s75421/Sumeru/releases/download/v4.3.0/Sumeru-4.3.0-Setup-x64.exe) · [Checksum (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v4.3.0/Sumeru-4.3.0-SHA256.txt)
 
 Windows 10/11 x64 setup includes Python. The installer and first-run page are trilingual. Other desktop tabs use Traditional Chinese.
 
@@ -69,10 +75,10 @@ Signing certificate SHA-256 (DER)　`BCDD8E53DFAB43E13D34F972C65F65E1143A3137931
 Use an empty test folder and a Python 3.11 or 3.12 virtual environment. SQLite needs FTS5, the trigram tokenizer and JSON support.
 
 - **Desktop or terminal**　Download the wheel and run the commands below in its folder. For the desktop interface, install Tk and run `python -m sumeru gui`.
-- **Hermes or tests**　Extract `Sumeru-4.2.0-source.zip`, enter `Sumeru` and replace the first command with `python -m pip install .`. Building from source may require downloads.
+- **Hermes or tests**　Extract `Sumeru-4.3.0-source.zip`, enter `Sumeru` and replace the first command with `python -m pip install .`. Building from source may require downloads.
 
 ```sh
-python -m pip install ./sumeru_external_memory-4.2.0-py3-none-any.whl
+python -m pip install ./sumeru_external_memory-4.3.0-py3-none-any.whl
 python -m sumeru demo
 ```
 

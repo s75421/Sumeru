@@ -7,7 +7,7 @@ import threading
 import time
 
 from .artifacts import verify_turn
-from .client import dump, run
+from .client import LOG, dump, run
 from .hooks import turn
 
 DESCRIPTION = "取得專案規格、交付格式、欄位要求、既有約定、過去驗收、成敗經驗及原件。依某案慣例工作而本題未完整列出要求時，先用案名查詢再製作。題內兩值比較、翻譯、改寫、擬題直接完成。現場另用即時工具。沒有資料就保留未知。"
@@ -257,6 +257,24 @@ class Receipts:
             if rec.get("model") != kw.get("model"):
                 rec["model"] = ""
             rec["narrative"] = response_text[:16000]
+        reading = (rec.get("decision") or {}).get("reading") if rec else None
+        if reading and not rec.get("omit"):
+            try:
+                checked = run(
+                    dict(
+                        owner=rec["owner"],
+                        observe_use=dict(
+                            session=session_id,
+                            turn=turn_id,
+                            reading=reading,
+                            answer=response_text[:2000],
+                        ),
+                    )
+                )
+                if checked.get("note") and not rows and not rec.get("delivery"):
+                    return response_text + "\n\n" + checked["note"]
+            except Exception as exc:
+                LOG.warning("Sumeru response check unavailable %s", type(exc).__name__)
         objective = verify_turn(rec, session_id, turn_id)
         if rec and rec.get("decision", {}).get("contract") and objective:
             return objective + "\n\n模型原答（以實檔驗收為準）\n" + response_text

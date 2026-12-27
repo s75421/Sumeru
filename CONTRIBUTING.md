@@ -18,3 +18,11 @@ python -I -m unittest discover -s tests -v
 - 新增檔案時更新 `release-files.txt`。變更儲存格式時請附相容性檢查和遷移說明。提交前請依[發行檢查](docs/release.md)核對打包內容。
 
 尚未決定專案授權，現階段請先討論設計和重現案例。
+
+## 換一種工作再試 · 换个工作再试 · Try a second domain
+
+遇到記憶錯誤，先留一個不含私密資料的例子。分開記錄使用者原話、後來的更正、預期、模型回覆和成品。保持事實不變，改一個條件再試，例如換詞、換物件、加入相似代號或撤回。若不確定正確答案，可以先檢查改動無關紀錄會不會改變答案。[離線範例與工具](docs/transfer.md)
+
+请用虚构内容，记录改写前后的问法和结果。即使不知道答案，也能试试更改无关的物品是否会影响结果。不要上传数据库或私人聊天。
+
+Use fictional examples. Keep the evidence fixed while changing just the question. Then rename the object or add an unrelated fact. Save both failures and successes. A different result after an irrelevant change can reveal a problem even without a known answer. Keep personal files and chats out of public reports.

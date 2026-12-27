@@ -184,12 +184,24 @@ def connect(home, python, replace=False):
         not cfg.is_file()
         or cfg.is_symlink()
         or plug.is_symlink()
-        or link.exists()
+        or (link.exists() and not (replace and plug.is_dir() and link.is_file()))
         or link.is_symlink()
     ):
         raise RuntimeError("Check config.yaml, existing link or symbolic links in this profile.")
     if plug.exists() and (not replace or not plug.is_dir()):
         raise FileExistsError("Existing adapter. Confirm backup before connecting.")
+    prior = read(link)
+    if prior is not None:
+        previous = json.loads(prior)
+        if (
+            not isinstance(previous, dict)
+            or previous.get("schema") != 1
+            or not all(
+                isinstance(previous.get(k), str) and previous[k] for k in ("home", "python", "id")
+            )
+            or uuid.UUID(hex=previous["id"]).hex != previous["id"]
+        ):
+            raise RuntimeError("Unknown adapter link. Check the selected profile.")
     src = source()
     before = cfg.read_bytes()
     after = config_update(home, python, src, before, True)
@@ -200,11 +212,13 @@ def connect(home, python, replace=False):
     atomic(folder / "config.enabled", after)
     payload = record(dict(schema=1, id=key, python=str(runtime()), home=str(data_home())))
     atomic(folder / "link", payload)
+    if prior is not None:
+        atomic(folder / "link.before", prior)
     incoming = folder / "new"
     shutil.copytree(src, incoming, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     meta = dict(profile=str(home), hermes=str(python), id=key, files=fingerprint(incoming))
     plug.parent.mkdir(parents=True, exist_ok=True)
-    if cfg.read_bytes() != before or link.exists():
+    if cfg.read_bytes() != before or read(link) != prior:
         raise RuntimeError("Hermes changed. Please retry.")
     if plug.exists():
         if not replace:
@@ -220,7 +234,7 @@ def connect(home, python, replace=False):
         if read(cfg) == after:
             atomic(cfg, before)
         if read(link) == payload:
-            atomic(link, None)
+            atomic(link, prior)
         if not incoming.exists() and plug.exists():
             os.replace(plug, folder / "failed")
         if (folder / "previous").exists():
@@ -266,6 +280,8 @@ def disconnect(home):
             os.replace(folder / "previous", plug)
         atomic(cfg, target)
         os.replace(link, folder / "detached-link")
+        if (folder / "link.before").is_file():
+            atomic(link, (folder / "link.before").read_bytes())
         state.unlink()
     except Exception:
         if (folder / "detached-link").exists():

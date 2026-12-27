@@ -1,5 +1,13 @@
 # 版本紀錄
 
+## 4.3.0 · Windows preview
+
+- Match previously unseen object and property labels against literal assignments. Exercise the selector with [your own offline cases](docs/transfer.md).
+- Resolve some short Traditional Chinese handoffs, distinguish a previous value from the latest correction and keep conflicting or withdrawn statements traceable. Untagged conversational checks stay within a chat.
+- Show response status alongside the original evidence. A mention can still be wrong. For supported ordinary questions, a separate note can accompany an abstention. Explicit short-answer formats are preserved when recognized.
+- Distinguish a quoted form fallback from a withdrawal. Back up the prior adapter link on confirmed replacement and restore it on detach. Connection changes do not migrate the user's vault.
+- See [three-way comparisons, wording experiments and failures](docs/4.3.md).
+
 ## 4.2.0 · Windows preview
 
 - Compare scoped source sentences before supplying a correction, cancellation or manifest to Hermes. Inspect the original sentence offsets from the desktop.

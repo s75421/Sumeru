@@ -15,6 +15,10 @@ from sumeru.operations import compute
 
 
 def main(r):
+    if "observe_use" in r:
+        from sumeru.context.feedback import review
+
+        return review(Path(r["data"]), r.get("owner") or "", r["observe_use"])
     if "inspect_delivery" in r:
         from sumeru.context.delivery import inspect_delivery
 
@@ -89,7 +93,11 @@ def main(r):
                     c.execute(
                         "CREATE TABLE IF NOT EXISTS choice42(root TEXT, tid TEXT, report TEXT, PRIMARY KEY(root,tid))"
                     )
-                    audit = {k: v for k, v in decision.items() if k not in ("context", "contract")}
+                    audit = {
+                        k: v
+                        for k, v in decision.items()
+                        if k not in ("context", "contract", "reading")
+                    }
                     c.execute(
                         "INSERT OR REPLACE INTO choice42 VALUES(?,?,?)",
                         (root, e["turn"], enc(audit)),

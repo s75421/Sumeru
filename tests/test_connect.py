@@ -95,3 +95,21 @@ class Connections(unittest.TestCase):
         for lang in range(3):
             self.assertEqual([r["id"] for r in demo(lang)], [1, 2, 3])
         self.assertFalse((self.vault / "standalone" / "memory3" / "vault.sqlite3").exists())
+
+    def test_switch_link_and_restore(self):
+        c.connect(self.home, self.python)
+        original = self.link.read_bytes()
+        with patch.dict(os.environ, SUMERU_HOME=str(self.vault.parent / "new")):
+            with self.assertRaises(RuntimeError):
+                c.connect(self.home, self.python)
+            self.verify.side_effect = RuntimeError("probe")
+            with self.assertRaises(RuntimeError):
+                c.connect(self.home, self.python, True)
+            self.assertEqual(self.link.read_bytes(), original)
+            self.verify.side_effect = None
+            c.connect(self.home, self.python, True)
+            self.assertNotEqual(self.link.read_bytes(), original)
+            c.disconnect(self.home)
+            self.assertEqual(self.link.read_bytes(), original)
+        c.disconnect(self.home)
+        self.assertEqual(self.cfg.read_bytes(), self.initial)

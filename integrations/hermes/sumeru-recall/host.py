@@ -88,7 +88,7 @@ def register_legacy(ctx):
     ctx.register_hook("post_tool_call", observe_tool)
     ctx.register_hook("post_tool_call", receipts.observe)
     ctx.register_hook("transform_llm_output", receipts.finish)
-    logging.getLogger(__name__).info("Sumeru 4.2.0 registered sumeru_recall")
+    logging.getLogger(__name__).info("Sumeru 4.3.0 registered sumeru_recall")
     ctx.register_hook("post_compaction", lambda **kw: compact(receipts, **kw))
     ctx.register_hook("subagent_start", spawn_child)
     ctx.register_hook("subagent_stop", child)
