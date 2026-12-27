@@ -1,10 +1,10 @@
 manifest_version: 2
 api_version: 1
 name: sumeru-recall
-version: 4.4.0
+version: 4.5.0
 kind: standalone
 requires_hermes: ">=1.1.1"
-description: 須彌芥 4.4 獨立記憶查詢及原件回條
+description: 須彌芥 4.5 獨立記憶查詢及原件回條
 provides_tools:
   - sumeru_recall
 provides_hooks:

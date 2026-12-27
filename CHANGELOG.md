@@ -1,5 +1,12 @@
 # 版本紀錄
 
+## 4.5.0 · Preview
+
+- Record workflow dependencies, exact field-level checks and the earliest observed loss. Trace affected outputs without executing any actions.
+- Compare matched outcomes, costs and repeated reviewer decisions in a separate store.
+- Keep scoped project quotes and tool progress receipts distinct. Index new explicit reminders by exact object code. Show CSV changes since selection.
+- [Evaluation, new features and limitations](docs/4.5.md)
+
 ## 4.4.0 · Windows preview
 
 - Save selected CSV rows with stable IDs. Reopen after sorting and inspect shared values, alternatives and stale selections in [工作存檔](docs/workpane.md).

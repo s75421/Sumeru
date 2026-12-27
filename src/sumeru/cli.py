@@ -116,9 +116,19 @@ def execute():
             p.add_argument("--fact", type=int)
             p.add_argument("--known")
             p.add_argument("--full", action="store_true")
+    rpc = cmd.add_parser("work", help="輸入工作歷程或配對試驗 JSON，以本機的獨立資料庫記錄或追查")
+    rpc.add_argument("request", type=Path, help="JSON 請求檔")
     args = vars(ap.parse_args())
     db = args.pop("db")
     name = args.pop("cmd")
+    if name == "work":
+        from .work import execute_request
+
+        if not db:
+            raise ValueError("請用 --db 指定工作歷程資料庫")
+        payload = json.loads(args["request"].read_text("utf-8-sig"))
+        print(json.dumps(execute_request(db, payload), ensure_ascii=False, allow_nan=False))
+        return
     if name == "demo":
         from .demo import run_demo
 

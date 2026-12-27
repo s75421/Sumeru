@@ -503,10 +503,32 @@ _INTENTS = (
     ("resume", r"接著做|接下去|繼續|接續|續作|續跑|恢復執行|接手"),
     ("stop", r"停一下|先停|暫停|停止|停掉|取消|中止|停下|^停$"),
 )
+# One shared intent for short progress questions, independent of the tool type.
+# Never resolve a pronoun by selecting the most recent of several jobs.
+PROGRESS = re.compile(
+    r"進度|(?:做|跑|執行|申請|處理|排|進行|匯出)到哪|做完|跑完|做好了|好了沒|搞定|完成了|卡住|還要多久|還在跑|在跑嗎|有沒有在跑|"
+    r"查.{0,3}狀態|怎樣了|出來了嗎|接回上次|(?:目前|現在|已經|進行|處理|做完|輸出|轉完|產出|跑了).{0,6}幾(?:個|筆|份|張|項|頁|批)(?=了|嗎|啊|呢|呀|啦|[\s，。？！?,!]|$)|"
+    r"(?<![a-z])(?:job status|still running|how far along|job progress|is it done)\b",
+    re.I,
+)
 _QUERY = re.compile(
     r"進度|做到哪|做完|做得怎|到哪|怎麼樣|怎樣了|如何了|跑完|跑到|好了|還在|有沒有|狀態|查詢|查一下|驗收|缺什麼|哪一|哪個|上次那|交接|案號|工單|背景程序|子工作|子代理|子智能體|卡住|出錯|失敗|完成了|做完了|結果呢|修好"
 )
 _NEG = re.compile(r"別|不要|不必|不用|先不|暫不|不准|無須|禁止|莫|勿")
+
+
+def unrelated_request(q: str) -> bool:
+    """The words of a quoted question or a column label are not job requests."""
+    return bool(
+        re.search(
+            r"(?:翻譯|翻译|怎麼說|怎麼寫|語法|改寫|造句|拼字|意思是|translate\b)|"
+            r"(?:進度|狀態|工單)(?:欄|條|列|顏色|字體|樣式|範本|模板|的格式)|"
+            r"(?:不要|不必|不用|別|無須|毋須|先不|勿)(?:再)?(?:查|找|提|回顧)(?:詢|看)?(?:之前|之前的|過去|歷史)?(?:進度|工單|工作|任務|案號)|"
+            r"(?:另外一|另一|別的|其他|新)(?:個|份|本|批|件|一個)?(?:工作|案|專案|任務|書|項目|訂單|工單|計畫)",
+            q,
+            re.I,
+        )
+    )
 
 
 def _intent(q: str) -> tuple[str, str]:
@@ -528,7 +550,8 @@ def _intent(q: str) -> tuple[str, str]:
     if actions:
         return "unknown", q
     if (
-        _QUERY.search(q)
+        PROGRESS.search(q)
+        or _QUERY.search(q)
         or _ORD.search(q)
         or re.search(r"(?<![a-f0-9])[0-9a-f]{32}(?![a-f0-9])", q)
         or (

@@ -119,6 +119,11 @@ def save_or_restore(sheet, column, field, *, selected=None):
         if selected is not None:
             book.select(list(selected), source=scope)
         result = book.resolve(field)
+        if selected is None and result["selection"]:
+            # Compare against the user's saved choice, not the preceding read.
+            # No second database, watchers or new copies of cell contents.
+            pinned = book.resolve(field, at=result["selection"])
+            result["changes"] = compare_selection(pinned, result, by_id)
     return fresh, result
 
 
@@ -136,6 +141,30 @@ _ITEM = {
     "unknown": "欄值空白",
     "missing": "無原件",
 }
+
+
+def compare_selection(pinned, current, by_id):
+    if pinned["selection"] != current["selection"] or pinned["field"] != current["field"]:
+        raise ValueError("需要相同的選取版本及核對欄位。")
+    prior = {v["id"]: v for v in pinned["candidates"]}
+    changes = {}
+    for row in current["candidates"]:
+        key = row["id"]
+        original = prior[key]
+        if original["state"] != "current":
+            continue
+        # Same ID does not prove the object is still the same. The live cell
+        # is compared for diagnostics only, never substituted into resolve().
+        cell = by_id.get(key, {}).get(current["field"])
+        if original["value"] != cell:
+            changes[key] = dict(
+                saved=original["value"],
+                now=cell,
+                state="unknown" if cell is not None and not cell.strip() else row["state"],
+                source=original["event"],
+                observed=row["event"],
+            )
+    return changes
 
 
 def handover(sheet, column, result):
@@ -158,6 +187,9 @@ def handover(sheet, column, result):
         line = f"{key}　{desc}　存檔版 {version}"
         if row["state"] == "current":
             line += "　" + brief(row["value"])
+        change = result.get("changes", {}).get(row["id"])
+        if change:
+            line += f"　與存檔不同（事件 {change['source']} → {change['observed']}），請核對"
         if len("\n".join(lines)) + len(line) > 1600:
             lines.append(f"另有 {len(result['candidates']) - i} 筆未列出，請回原表核對。")
             break
@@ -297,7 +329,10 @@ def pane(view):
             fresh = {c["id"] for c in res["candidates"] if c["state"] in ("current", "unknown")}
             draw(fresh if res["state"] != "stale" else ())
             view.write(details, handover(sheet, k, res))
-            view.status.set(("已存檔　" if save else "核對完成　") + _STATES[res["state"]])
+            msg = ("已存檔　" if save else "核對完成　") + _STATES[res["state"]]
+            if res.get("changes"):
+                msg += f"　有 {len(res['changes'])} 筆核對欄位與選取當時不同或已缺漏"
+            view.status.set(msg)
 
         submit(lambda: save_or_restore(snapshot, k, v, selected=ids), display)
 

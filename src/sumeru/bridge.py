@@ -77,6 +77,10 @@ def main(r):
             if not manual:
                 text = e["text"] if e["kind"] == "user" else e["body"].get("text")
                 stamp(c, root, e["turn"], e["kind"], text, prior)
+                if e["kind"] == "user" and not r.get("timeline") and not e.get("no_cross"):
+                    from sumeru.context.reminders import index
+
+                    index(c, root, e["turn"], text, prior)
             if e["kind"] != "user" or ((data / "context-paused").exists() and not manual):
                 return out
             if manual:
@@ -88,6 +92,16 @@ def main(r):
             if not r.get("timeline") and not e.get("omit") and not out.get("continuity_error"):
                 from sumeru.context.decision import plan
 
+                # Do not replace a native tool receipt (or an unresolved choice)
+                # with an earlier request. Never infer completion from old status.
+                from sumeru.context.focus import receipt
+                from sumeru.conversation.jobs import PROGRESS
+
+                packet = receipt(out.get("resume"))
+                if packet and PROGRESS.search(e["text"]):
+                    out.pop("context_evidence", None)
+                    out["resume"] = packet
+                    return out
                 decision = plan(c, root, dict(e, after_compaction=bool(epoch)))
                 if decision is not None:
                     c.execute(

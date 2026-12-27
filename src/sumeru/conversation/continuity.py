@@ -177,9 +177,12 @@ def entries(c, scope):
 
 
 def job_context(c, scope, q, project=""):
-    from .jobs import lookup
+    from .jobs import PROGRESS, lookup, unrelated_request
 
-    if not re.search(
+    if unrelated_request(q):
+        return
+
+    if not PROGRESS.search(q) and not re.search(
         "停一下|停止|接續|進度|查一下|跑到|工單|案號|清單|哪一?本|第.{1,3}[本項個筆]|繼續|完成|接著|重送|重跑|停掉|停下|暫停|子智能體|子代理|分工|背景|還在跑|結果|續作|重做|怎樣了|做到哪|好了沒|哪個案|卡住|驗收|出錯|失敗|修好|任務|交接",
         q,
     ):
@@ -199,6 +202,22 @@ def job_context(c, scope, q, project=""):
         r.get("ref") and r["ref"] in q for r in rows
     ):
         return dict(案號未定="多個專案，先確認目標。")
+    # A sole ticket is not evidence that an arbitrary new subject denotes it.
+    # Keep status ellipses, exact references and existing names, not destinations.
+    m = PROGRESS.search(q)
+    if m and not any(r.get(k) and str(r[k]) in q for r in rows for k in ("ref", "title", "tool")):
+        lead = q[: m.start()].strip()
+        if re.search(r"到哪.{0,4}(?:資料夾|目錄|地址|地方|集合|下載)", q):
+            return
+        if (
+            lead
+            and not selected
+            and not re.search(
+                r"我|剛|上次|那|這|目前|現在|已經|請|幫|工作|任務|工單|案號|進行|輸出|處理|背景|執行|漫畫|檔案|程序|書冊|子代理|第.{1,3}[筆本個項]|怎樣|還|結果|請問",
+                lead,
+            )
+        ):
+            return
     packet = lookup(rows, q)
     found = packet.get("matches", [])
     if packet.get("ambiguous"):

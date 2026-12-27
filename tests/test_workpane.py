@@ -34,6 +34,21 @@ class DesktopSavepoints(unittest.TestCase):
             writer.writerows(self.rows if rows is None else rows)
         return read_sheet(self.path)
 
+    def test_changed_since_selection_not_since_last_read(self):
+        snapshot = self.sheet()
+        save_or_restore(snapshot, "工件", "寄件日", selected=["A-01", "A-010"])
+        self.rows[0][1] = "星期四"
+        self.rows[1][1] = ""
+        for _ in range(2):
+            current, result = save_or_restore(self.sheet(), "工件", "寄件日")
+            self.assertEqual(result["changes"]["A-01"]["saved"], "星期三")
+            self.assertEqual(result["changes"]["A-01"]["now"], "星期四")
+            self.assertEqual(result["changes"]["A-010"]["state"], "unknown")
+            self.assertIn("與存檔不同", handover(current, "工件", result))
+        self.rows[0][1] = "星期三"
+        _, result = save_or_restore(self.sheet(), "工件", "寄件日")
+        self.assertNotIn("A-01", result["changes"])
+
     def test_reopen_restore_after_row_and_column_reorder(self):
         original = self.sheet()
         raw = self.path.read_bytes()

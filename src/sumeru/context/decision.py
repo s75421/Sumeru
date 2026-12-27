@@ -462,6 +462,12 @@ def plan(c, root, event):
     from .replay import render, requested
     from .spoken import intent
 
+    if not tag and not event.get("project") and not is_manifest(q):
+        from .reminders import recall
+
+        pinned = recall(c, root, event)
+        if pinned:
+            return pinned
     scene = requested(q, bool(tag and idx and project), event.get("after_compaction"))
     spoken = intent(q) or request(q)
     if (
@@ -474,7 +480,7 @@ def plan(c, root, event):
         return
     if not scene and not spoken and not is_manifest(q) and not all(target(q)):
         return
-    # An explicit project header is mandatory to bridge sessions. Never search
+    # General replay requires an explicit project to bridge sessions. Never search
     # another owner's database or resurrect an event outside a linked cutoff.
     scope = dict(window(c, root))
     cross = bool(len(tag) >= 3 and len(scope) == 1 and not event.get("no_cross"))
