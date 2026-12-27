@@ -21,7 +21,8 @@ CANCELLED = re.compile(
 )
 # Prefer complete predicates to one-character verbs inside an arbitrary field name.
 EXPLICIT = re.compile(
-    rf"^(?P<key>.{{0,55}}?)(?P<op>{REVISE}|是|為|为|[:：=]|\bis\b)\s*(?P<value>.{{1,78}})$", re.I
+    rf"^(?P<key>.{{0,55}}?)(?P<op>{REVISE}|設定為|設定成|設為|設成|是|為|为|[:：=]|\bis\b)\s*(?P<value>.{{1,78}})$",
+    re.I,
 )
 PAIR = re.compile(rf"^(?P<key>.{{0,55}}?)(?P<op>{REVISE}|{ASSIGN})\s*(?P<value>.{{1,78}})$", re.I)
 HEDGE = re.compile(
@@ -84,7 +85,11 @@ def label(text):
     k = TRIM.sub("", text.strip().removeprefix("的"))
     k = TAIL.sub("", k).strip()
     k = k.lstrip("把的").strip()
-    if not 2 <= len(k) <= 44 or not re.fullmatch(r"[\w\u0300-\u036f .:/+%（）()\-]{2,44}", k):
+    if (
+        k in {"先別", "先别", "先不", "不要", "暫不", "暂不"}
+        or not 2 <= len(k) <= 44
+        or not re.fullmatch(r"[\w\u0300-\u036f .:/+%（）()\-]{2,44}", k)
+    ):
         return ""
     return k
 

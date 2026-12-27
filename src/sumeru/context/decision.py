@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from sumeru.conversation.capture import parse
 from sumeru.conversation.ledger import active_row, enc, window
-from sumeru.conversation.seals import trust
+from sumeru.conversation.seals import sig
 
 HEADER = re.compile(r"^\s*[【\[]([^】\]\n]{1,100})[】\]]\s*")
 ACK = re.compile(
@@ -459,53 +459,79 @@ def plan(c, root, event):
     ):
         return
     from .attributes import request
+    from .replay import render, requested
     from .spoken import intent
 
+    scene = requested(q, bool(tag and idx and project), event.get("after_compaction"))
     spoken = intent(q) or request(q)
     if (
-        (not spoken and (not idx or not tag or not project))
+        (not scene and not spoken and (not idx or not tag or not project))
         or re.search("[|；;]", tag)
         and not meta.get("subject")
     ):
         return
-    if not spoken and not HISTORY.search(q) and not WRITE.search(q):
+    if not scene and not spoken and not HISTORY.search(q) and not WRITE.search(q):
         return
-    if not spoken and not is_manifest(q) and not all(target(q)):
+    if not scene and not spoken and not is_manifest(q) and not all(target(q)):
         return
     # An explicit project header is mandatory to bridge sessions. Never search
     # another owner's database or resurrect an event outside a linked cutoff.
     scope = dict(window(c, root))
     cross = bool(len(tag) >= 3 and len(scope) == 1 and not event.get("no_cross"))
-    if not tag:
-        # No project anchor: never leave the current conversation.
-        rows = c.execute(
-            "SELECT * FROM agent37 WHERE root=? AND kind='user' AND tid<>? ORDER BY id DESC LIMIT 129",
-            (root, event["turn"]),
-        ).fetchall()
-    else:
-        rows = c.execute(
-            "SELECT * FROM agent37 WHERE kind='user' AND project=? AND tid<>? ORDER BY id DESC LIMIT 129",
+    # Bound the ID query first. Don't materialize huge bodies or allow rows
+    # outside the linked cutoff to push this owner's available records out.
+    if cross:
+        ids = c.execute(
+            "SELECT id FROM agent37 WHERE kind='user' AND project=? AND tid<>? ORDER BY id DESC LIMIT 129",
             (project, event["turn"]),
         ).fetchall()
-    if len(rows) > 128:
+    else:
+        ids = []
+        for origin, cutoff in scope.items() if tag else ((root, 2**62),):
+            query = "SELECT id FROM agent37 WHERE root=? AND kind='user' AND id<=? AND tid<>?"
+            args = [origin, cutoff, event["turn"]]
+            if tag:
+                query += " AND project=?"
+                args.append(project)
+            ids.extend(c.execute(query + " ORDER BY id DESC LIMIT ?", (*args, 129 - len(ids))))
+            if len(ids) > 128:
+                break
+    if len(ids) > 128:
         return dict(kind="quiet", state="overflow", audit=[], context="")
+    rows = ()
+    if ids:
+        slots = ",".join("?" for _ in ids)
+        keys = [row[0] for row in ids]
+        rows = c.execute(
+            f"SELECT * FROM agent37 WHERE id IN ({slots}) AND length(CAST(body AS BLOB))<=20000 ORDER BY id DESC",
+            keys,
+        ).fetchall()
+        if len(rows) != len(ids):
+            return dict(kind="quiet", state="overflow", audit=[], context="")
+    seals = {}
+    if rows and c.execute("SELECT 1 FROM sqlite_master WHERE name='seal38'").fetchone():
+        seals = dict(c.execute(f"SELECT id,hash FROM seal38 WHERE id IN ({slots})", keys))
     notes = []
+    verified = []
     roots = defaultdict(int)
     for row in reversed(rows):
         if row["root"] not in scope and not cross:
             continue
         if row["id"] > scope.get(row["root"], 2**62):
             continue
+        if seals.get(row["id"]) != sig(row) or not active_row(c, row):
+            return dict(kind="quiet", state="unavailable", audit=[], context="")
         text = json.loads(row["body"]).get("text", "")
         if header(text) != tag:
             continue
-        if trust(c, row) != "checked" or not active_row(c, row):
-            return dict(kind="quiet", state="unavailable", audit=[], context="")
         if len(text) > 3000:
             return dict(kind="quiet", state="overflow", audit=[], context="")
+        verified.append((row, text))
         notes.append((row["id"], text))
         roots[row["root"]] += 1
     result = decide(q, notes)
+    if scene:
+        result = render(c, q, verified, result, scope)
     if result:
         result["scope"] = "cross" if any(k != root for k in roots) else "session"
     return result

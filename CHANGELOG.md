@@ -1,5 +1,12 @@
 # 版本紀錄
 
+## 4.4.0 · Windows preview
+
+- Save selected CSV rows with stable IDs. Reopen after sorting and inspect shared values, alternatives and stale selections in [工作存檔](docs/workpane.md).
+- Use the independent [Workspace API](docs/workspace.md) to query earlier states, follow changes, or bind a saved assignment to a new selection as a draft. Hosts supply events.
+- Let Hermes retrieve short chronological quotes when a scoped question has no exact lookup. Earlier questions can point back to originals. Replay does not execute the quoted actions.
+- Compare saved files, missing information and conflicting instructions in the [three-arm study](docs/4.4.md). Some tasks still fail. The evaluation spreadsheet tool is a research integration.
+
 ## 4.3.0 · Windows preview
 
 - Match previously unseen object and property labels against literal assignments. Exercise the selector with [your own offline cases](docs/transfer.md).

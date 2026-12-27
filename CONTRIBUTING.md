@@ -26,3 +26,7 @@ python -I -m unittest discover -s tests -v
 请用虚构内容，记录改写前后的问法和结果。即使不知道答案，也能试试更改无关的物品是否会影响结果。不要上传数据库或私人聊天。
 
 Use fictional examples. Keep the evidence fixed while changing just the question. Then rename the object or add an unrelated fact. Save both failures and successes. A different result after an irrelevant change can reveal a problem even without a known answer. Keep personal files and chats out of public reports.
+
+## 4.4 的重算與重現
+
+請分開記錄使用者選取、程式收到的事件、交給模型的內容、模型回覆和存檔後的狀態。相同編號與版本不一定能證明物件持續存在。更動、刪除或同名重建請各做一例。參考[測試設計和失敗案例](docs/4.4.md)及[接入範例](docs/workspace.md)。

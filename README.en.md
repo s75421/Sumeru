@@ -4,13 +4,21 @@
 
 **Store the originals outside the model. Bring back a short, traceable excerpt to pick up where you left off.**
 
-[Interactive guide](https://s75421.github.io/Sumeru/#en/0) · [Download 4.3.0](https://github.com/s75421/Sumeru/releases/tag/v4.3.0) · [Tests and release notes](docs/4.3.md) · [Licensing](NOTICE.md)
+[Interactive guide](https://s75421.github.io/Sumeru/#en/0) · [Download 4.4.0](https://github.com/s75421/Sumeru/releases/tag/v4.4.0) · [Tests and release notes](docs/4.4.md) · [Licensing](NOTICE.md)
 
 Sumeru is an independent local memory store. Search records yourself, call the Python API or let Hermes retrieve evidence during a conversation. The SQLite core works offline without a GPU or language model. Keep your database and reconnect your tools when you change models.
 
-> 4.3.0 Windows preview. The desktop and language rules focus on Traditional Chinese. An open-source license has yet to be chosen. The Windows installer is self-signed by the project.
+> 4.4.0 Windows preview. The desktop and language rules focus on Traditional Chinese. An open-source license has yet to be chosen. The Windows installer is self-signed by the project.
 
-[Windows setup](https://github.com/s75421/Sumeru/releases/download/v4.3.0/Sumeru-4.3.0-Setup-x64.exe) · [Watch the guide](https://s75421.github.io/Sumeru/Sumeru-en.mp4) · [Results and limits](docs/4.3.md) · [Report a problem](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
+[Windows setup](https://github.com/s75421/Sumeru/releases/download/v4.4.0/Sumeru-4.4.0-Setup-x64.exe) · [Watch the guide](https://s75421.github.io/Sumeru/Sumeru-en.mp4) · [Results and limits](docs/4.4.md) · [Report a problem](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
+
+### Can you find both boxes after a sort?
+
+Open a CSV in **工作存檔**. Choose the stable box ID column, select K-01 and K-02 and click **保存選取**. Sort the original file and click **還原並核對**. Both boxes ship on Wednesday, so the date is shared. Their destinations differ. You get both districts. Changed or missing rows need a fresh check.
+
+[Try a three-row example](docs/workpane.md) · [Connect a Python tool](docs/workspace.md)
+
+The app saves complete selected rows locally, separately from personal vaults. Copy the handoff text yourself to share it with Hermes. There is no desktop monitoring. Separately, the Hermes plugin can replay up to four earlier user messages and brief acknowledgements under the same project heading when exact lookup falls short. A model may still guess or misread the evidence.
 
 ### Bring back the correction after a long Hermes chat
 
@@ -24,7 +32,7 @@ The adapter can save new chats and some tool results locally. Retrieved excerpts
 
 **Which sentence matters?** Sumeru removes a correction and adds older alternatives back individually before the model sees the evidence. Select the personal vault and open 驗收回執 → 查看記憶取捨 to inspect event numbers and source excerpts. A change in evidence cannot predict every model error.
 
-**Check the file even after a confident reply.** For supported one-row CSV manifests, the adapter can reopen the file after Hermes writes it and compare source path, byte count and digest. A tool acknowledgement alone cannot earn a pass. See the [three-way evaluation and limits](docs/4.3.md).
+**Check the file even after a confident reply.** For supported one-row CSV manifests, the adapter can reopen the file after Hermes writes it and compare source path, byte count and digest. A tool acknowledgement alone cannot earn a pass. See the [three-way evaluation and limits](docs/4.4.md).
 
 **Before or after a correction?** Try `【晚班排程】P-56 交給小文接。` followed by `【晚班排程】P-56 改成阿信。` Ask `【晚班排程】P-56 到底誰接？` in another chat under the same identity. The short record gives 阿信. Ask `【晚班排程】更改前 P-56 交給誰？` for 小文. A bare 之前 (“previously”) defaults to the latest assignment, which may differ from your intent. Without a project header this conversational check stays in the current chat.
 
@@ -32,7 +40,7 @@ The adapter can save new chats and some tool results locally. Retrieved excerpts
 
 **Try a field from your own work.** Record `【Packaging】P-13 Edge Type = single` and `【Packaging】P-13 Edge Type changed to double`. Ask `【Packaging】What is P-13 Edge Type?` The field comes from the evidence. There is no list of edge types. The vocabulary for interpreting relationships is limited, especially outside Traditional Chinese. Rephrasing, multiple objects or a nickname may break the match. [Check your own examples offline](docs/transfer.md).
 
-![Sumeru 4.3 · Hermes](https://s75421.github.io/Sumeru/Sumeru-en.png)
+![Sumeru 4.4 · Hermes](https://s75421.github.io/Sumeru/Sumeru-en.png)
 
 ## Where the name comes from
 
@@ -58,7 +66,7 @@ Without the cancellation, an obsolete number can look current. An extra sheet wi
 
 ### Windows x64
 
-[Download the Windows x64 installer](https://github.com/s75421/Sumeru/releases/download/v4.3.0/Sumeru-4.3.0-Setup-x64.exe) · [Checksum (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v4.3.0/Sumeru-4.3.0-SHA256.txt)
+[Download the Windows x64 installer](https://github.com/s75421/Sumeru/releases/download/v4.4.0/Sumeru-4.4.0-Setup-x64.exe) · [Checksum (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v4.4.0/Sumeru-4.4.0-SHA256.txt)
 
 Windows 10/11 x64 setup includes Python. The installer and first-run page are trilingual. Other desktop tabs use Traditional Chinese.
 
@@ -75,10 +83,10 @@ Signing certificate SHA-256 (DER)　`BCDD8E53DFAB43E13D34F972C65F65E1143A3137931
 Use an empty test folder and a Python 3.11 or 3.12 virtual environment. SQLite needs FTS5, the trigram tokenizer and JSON support.
 
 - **Desktop or terminal**　Download the wheel and run the commands below in its folder. For the desktop interface, install Tk and run `python -m sumeru gui`.
-- **Hermes or tests**　Extract `Sumeru-4.3.0-source.zip`, enter `Sumeru` and replace the first command with `python -m pip install .`. Building from source may require downloads.
+- **Hermes or tests**　Extract `Sumeru-4.4.0-source.zip`, enter `Sumeru` and replace the first command with `python -m pip install .`. Building from source may require downloads.
 
 ```sh
-python -m pip install ./sumeru_external_memory-4.3.0-py3-none-any.whl
+python -m pip install ./sumeru_external_memory-4.4.0-py3-none-any.whl
 python -m sumeru demo
 ```
 

@@ -32,7 +32,7 @@ class View:
         self.path = path
         self.busy = False
         self.events = queue.Queue()
-        root.title("須彌芥 4.3　｜　獨立外部記憶")
+        root.title("須彌芥 4.4　｜　獨立外部記憶")
         root.geometry(
             f"{min(1100, root.winfo_screenwidth() - 30)}x{min(860, root.winfo_screenheight() - 85)}"
         )
@@ -68,7 +68,7 @@ class View:
         self.status = tk.StringVar(value="可直接搜尋，也可在「新增記憶」保存原話或檔案。")
         tk.Label(
             root,
-            text="  須彌芥   /   4.3     獨立外部記憶",
+            text="  須彌芥   /   4.4     獨立外部記憶",
             anchor="w",
             bg="#163f3c",
             fg="#f4fcf9",
@@ -100,7 +100,10 @@ class View:
         checks = self.tab("可靠性與效益")
         from sumeru.library.pane import pane
 
+        from .workpane import pane as work_pane
+
         pane(self)
+        work_pane(self)
         self.label(
             checks, "自測在隔離試驗庫執行。原件核對及使用結果採用上方選取的記憶庫，可選個人庫。"
         )
@@ -239,7 +242,7 @@ class View:
         self.out = self.box(note, 22)
         self.label(
             manage,
-            "各項操作只作用於 4.3 獨立記憶庫。同步會從須彌芥舊文件庫複製新資料，保留舊版本。",
+            "各項操作只作用於 4.4 獨立記憶庫。同步會從須彌芥舊文件庫複製新資料，保留舊版本。",
         )
         line = self.line(manage)
         for name, cmd in [

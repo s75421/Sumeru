@@ -88,7 +88,7 @@ def main(r):
             if not r.get("timeline") and not e.get("omit") and not out.get("continuity_error"):
                 from sumeru.context.decision import plan
 
-                decision = plan(c, root, e)
+                decision = plan(c, root, dict(e, after_compaction=bool(epoch)))
                 if decision is not None:
                     c.execute(
                         "CREATE TABLE IF NOT EXISTS choice42(root TEXT, tid TEXT, report TEXT, PRIMARY KEY(root,tid))"

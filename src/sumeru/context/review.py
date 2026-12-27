@@ -13,6 +13,7 @@ OBSERVED = {
     "changed": "原件或條件已變，無法核對",
 }
 EFFECTS = {
+    "episode": "依時間重播的原句，未判定答案",
     "antecedent": "代名詞所指的上一筆",
     "boundary": "決定回查時點的更正",
     "required": "拿掉會改變判定",
@@ -22,6 +23,7 @@ EFFECTS = {
     "redundant": "重複或不改變結果",
 }
 STATES = {
+    "replay": "已提供對話片段，需另核對結論",
     "ambiguous": "無法確認是哪張工單",
     "no_prior": "沒有明確舊值",
     "acknowledge": "只需回覆收到",

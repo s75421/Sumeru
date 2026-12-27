@@ -15,12 +15,15 @@ docs/4.0.1.zh-Hant.md
 docs/4.1.md
 docs/4.2.md
 docs/4.3.md
+docs/4.4.md
 docs/architecture.md
 docs/four.md
 docs/quickstart.md
 docs/release.md
 docs/transfer.md
 docs/usage.md
+docs/workpane.md
+docs/workspace.md
 integrations/hermes/README.md
 integrations/hermes/sumeru-recall/__init__.py
 integrations/hermes/sumeru-recall/artifacts.py
@@ -48,6 +51,7 @@ src/sumeru/context/decision.py
 src/sumeru/context/delivery.py
 src/sumeru/context/feedback.py
 src/sumeru/context/lens.py
+src/sumeru/context/replay.py
 src/sumeru/context/review.py
 src/sumeru/context/selection.py
 src/sumeru/context/spoken.py
@@ -108,6 +112,8 @@ src/sumeru/vault/receipts.py
 src/sumeru/vault/schema.sql
 src/sumeru/vault/search.py
 src/sumeru/vault/statements.py
+src/sumeru/workpane.py
+src/sumeru/workspace.py
 tests/scenarios.py
 tests/test_architecture.py
 tests/test_attributes.py
@@ -120,7 +126,10 @@ tests/test_memory.py
 tests/test_migration.py
 tests/test_preflight.py
 tests/test_release.py
+tests/test_replay.py
 tests/test_spoken.py
+tests/test_workpane.py
+tests/test_workspace.py
 tools/check_phrases.py
 tools/check_transfer.py
 tools/desktop.py
@@ -128,4 +137,5 @@ tools/portable.py
 tools/release.py
 tools/review_42.py
 tools/review_43.py
+tools/review_44.py
 tools/review_trials.py
