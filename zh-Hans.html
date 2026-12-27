@@ -17,8 +17,60 @@
 @media(forced-colors:active){#lineage45 .s45step{outline:1px solid CanvasText}#lineage45 select:focus{outline-color:Highlight}}</style><!--/sumeru45-style-->
 </head>
 <body><header><a class="brand" href="./"><span class="seed"></span>Sumeru</a><nav><a href="index.html" lang="zh-Hant" aria-current="false">繁體</a><a href="zh-Hans.html" lang="zh-Hans" aria-current="true">简体</a><a href="en.html" lang="en" aria-current="false">EN</a><a href="https://github.com/s75421/Sumeru">GitHub ↗</a></nav></header>
-<main><div class="hero"><section><small>SUMERU 4.5.0　 /　WINDOWS PREVIEW</small><h1>纳须弥于芥子</h1><p class="subtitle">明明交代了周五送到，哪一步把日期弄丢了？</p><p>须弥芥把原件和工作存档留在本机，按编号找回选择，按原话接续对话。可以单独使用，也能接入 Hermes。</p><div class="row"><a class="solid" href="https://github.com/s75421/Sumeru/releases/download/v4.5.0/Sumeru-4.5.0-Setup-x64.exe">↓　下载 Windows x64</a><a href="#lineage45">追查日期　↘</a></div><p class="fine">项目自签，Windows 仍可能显示“未知发布者”。安装程序和入门页提供三种语言，主界面以繁体中文为主。 <a href="https://github.com/s75421/Sumeru/releases/download/v4.5.0/Sumeru-4.5.0-SHA256.txt">SHA-256</a></p></section>
+<main><div class="hero"><section><small>SUMERU 4.6.0　 /　WINDOWS PREVIEW</small><h1>纳须弥于芥子</h1><p class="subtitle">表格还空着。上次选了哪种内衬？</p><p>须弥芥把原件和工作存档留在本机，按编号找回选择，按原话接续对话。可以单独使用，也能接入 Hermes。</p><div class="row"><a class="solid" href="https://github.com/s75421/Sumeru/releases/download/v4.6.0/Sumeru-4.6.0-Setup-x64.exe">↓　下载 Windows x64</a><a href="#work46">试试找原话　↘</a></div><p class="fine">项目自签，Windows 仍可能显示“未知发布者”。安装程序和入门页提供三种语言，主界面以繁体中文为主。 <a href="https://github.com/s75421/Sumeru/releases/download/v4.6.0/Sumeru-4.6.0-SHA256.txt">SHA-256</a></p></section>
 <aside><small>01　/　A-484</small><h2>改了两次，现在该发几件？</h2><div aria-live="polite"><blockquote><b>#01</b> A-484 旧表是 1200 件。</blockquote><blockquote><b>#02</b> A-484 新表改成 1234 件。</blockquote><blockquote><b>#03</b> A-484 新表作废，先不要发货。</blockquote><p class="answer">最后一句让 1234 失效。没人说恢复旧表，发货前要再确认。</p></div><button hidden>翻到下一条原文　→</button></aside></div>
+<!--sumeru46-demo--><article id="work46" aria-labelledby="s46-title">
+<div><small>4.6　/　被动记忆</small>
+<h2 id="s46-title">还记得这件外套的内衬吗？</h2>
+<p>今天你只说「帮我补这一格」。如果工作软件能告诉须弥芥你选了哪张工单、哪个字段，就能用这些线索查找原话。</p>
+<div class="s46-source"><span aria-hidden="true"></span><div><b>上次你说</b><br>「FX-783 这件外套，内衬用亚麻。」</div></div>
+<p>换张工单试试看。再切回 FX-783，一次勾两格，看看还缺什么线索。</p>
+<p class="fine">这是网页上的固定示例，不会发送或存储数据，也不会改动文件。</p></div>
+<div class="s46-paper">
+<fieldset class="s46-pick" disabled>
+<legend>选一张工单</legend>
+<div class="s46-options">
+<label><input type="radio" name="s46-order" value="FX-783" checked autocomplete="off">FX-783</label>
+<label><input type="radio" name="s46-order" value="FX-738" autocomplete="off">FX-738</label>
+</div>
+</fieldset>
+<fieldset class="s46-pick" disabled>
+<legend>勾选要补的空格</legend>
+<div class="s46-options">
+<label><input type="checkbox" id="s46-lining" checked autocomplete="off">内衬</label>
+<label><input type="checkbox" id="s46-size" autocomplete="off">尺码</label>
+</div>
+</fieldset>
+<div class="s46-result" role="status" aria-live="polite" aria-atomic="true" data-state="quote">
+<strong>找到一段原话</strong><p>「FX-783 这件外套，内衬用亚麻。」</p><div>编号和字段都对得上。这是先前的说法，仍要核对当前版本。</div>
+</div>
+<noscript>启用 JavaScript 即可试选其他字段。</noscript>
+</div></article>
+<script data-sumeru="work46">
+(() => {
+  const demo = document.getElementById('work46');
+  const result = demo.querySelector('.s46-result');
+  const states = {"none": ["还没选字段", "「这一格」是哪一格？请先勾选一个空格。", ""], "many": ["先确认要补哪一格", "你勾了两格。这个示例只在选定一格时，才把字段交给须弥芥。", ""], "different": ["工单编号不同", "原话说的是 FX-783，不能把它套到 FX-738 上。", ""], "missing": ["缺少尺码的原话", "你提过 FX-783 的内衬，没说过尺码。这格先留空。", ""], "quote": ["找到一段原话", "「FX-783 这件外套，内衬用亚麻。」", "编号和字段都对得上。这是先前的说法，仍要核对当前版本。"]};
+  function show() {
+    const lining = demo.querySelector('#s46-lining').checked;
+    const size = demo.querySelector('#s46-size').checked;
+    const order = demo.querySelector('input[name="s46-order"]:checked').value;
+    let key;
+    if (!lining && !size) key = 'none';
+    else if (lining && size) key = 'many';
+    else if (order !== 'FX-783') key = 'different';
+    else key = lining ? 'quote' : 'missing';
+    result.dataset.state = key;
+    const [title, message, note] = states[key];
+    result.querySelector('strong').textContent = title;
+    result.querySelector('p').textContent = message;
+    result.querySelector('div').textContent = note;
+  }
+  demo.querySelectorAll('.s46-pick').forEach(group => { group.disabled = false; });
+  demo.addEventListener('change', show);
+  show();
+})();
+</script><!--/sumeru46-demo-->
 <!--sumeru45-demo--><article id="lineage45" aria-labelledby="s45heading">
 <div><small>4.5　/　交接记录</small><h2 id="s45heading">“周五”在哪一步漏了？</h2>
 <p>客户指定周五到货。通知有草稿和导出文件。试着切换两份文件的核对结果，看看哪一步需要回头查。</p><p class="s45note">这是网页上的固定示例。使用 Lineage 时，由应用提供原始要求和核对记录。须弥芥不会自行读取你的邮件。</p></div>
@@ -41,12 +93,12 @@ refresh();
 <article id="boxes"><div><small>02　/　CSV</small><h2>哪一天寄？寄哪里？</h2><p>两箱都选了。换个问题，看看哪个答案可以共用，哪个要分开。勾选下方的变动，再核对一次。</p><p class="fine">网页使用固定示例。桌面版需要打开 CSV，手动保存选中的完整行。交给 Hermes 时自行复制，不监看其他程序。</p><a href="https://github.com/s75421/Sumeru/blob/main/docs/workpane.md">跟着示例操作 ↗</a></div>
 <div class="choice"><p>K-02　星期三　南区</p><p>K-01　星期三　北区</p><label><input id="district" type="checkbox"> 改问收件区</label><br><label><input id="revision" type="checkbox"> 模拟 K-02 已换版</label><p role="status" class="box-result"></p></div></article>
 <script>(()=>{const find=s=>document.querySelector(s),d=find('#district'),r=find('#revision');function update(){find('.box-result').textContent=r.checked?'K-02 已更改，请核对新版后再选。':d.checked?'K-01 北区 · K-02 南区':'共同值 · 星期三'} d.onchange=r.onchange=update;update()})()</script>
-<article id="try"><div><small>03　/　HERMES</small><h2>先试查，再决定是否接入</h2><p>4.5 能按同一身份和编号，找回你明确请它记住的原话。试说「请记住，GX-802 的面料用绒布」，另开对话问「GX-802 上次用啥？」请核对最后的文件。</p><ol><li>打开入门页，点“试查 A-484”。示例使用临时库，无需模型。</li><li>如已安装 Windows 原生 Hermes，选择配置目录，点“接入 Hermes”并确认路径。</li><li>看到排序验证成功后，重启正在使用的 Hermes。卸载须弥芥前请先“解除接入”。</li></ol><p class="fine">新对话、回复及部分工具结果可保存在本机。取回的片段可能发送到你选择的模型服务。可分别暂停收录和附证。请勿公开数据库和备份。</p></div><div><p class="fine">4.4 操作演示</p><video preload="none" controls playsinline muted poster="Sumeru-zh-Hans.png" aria-label="先看 20 秒演示" src="Sumeru-zh-Hans.mp4"></video><div class="row"><a href="Sumeru-zh-Hans.png">放大实机画面 ↗</a><a href="Sumeru-zh-Hans.mp4">先看 20 秒演示</a></div></div></article>
+<article id="try"><div><small>03　/　HERMES</small><h2>先试查，再决定是否接入</h2><p>同一个 Hermes 身份说「FX-783 的内衬用亚麻」，另开对话问「FX-783 的内衬用哪种？」。这次不用特地交代记住。仍可能找错，请核对原话和最终文件。</p><p><strong>普通消息也可能被带回新对话。口头拒存可能漏判，请在输入敏感信息前暂停被动记录。</strong></p><ol><li>打开入门页，点“试查 A-484”。示例使用临时库，无需模型。</li><li>如已安装 Windows 原生 Hermes，选择配置目录，点“接入 Hermes”并确认路径。</li><li>看到排序验证成功后，重启正在使用的 Hermes。卸载须弥芥前请先“解除接入”。</li></ol><p class="fine">新对话、回复及部分工具结果可保存在本机。取回的片段可能发送到你选择的模型服务。可分别暂停收录和附证。请勿公开数据库和备份。</p></div><div><p class="fine">4.4 操作演示</p><video preload="none" controls playsinline muted poster="Sumeru-zh-Hans.png" aria-label="先看 20 秒演示" src="Sumeru-zh-Hans.mp4"></video><div class="row"><a href="Sumeru-zh-Hans.png">放大实机画面 ↗</a><a href="Sumeru-zh-Hans.mp4">先看 20 秒演示</a></div></div></article>
 <article class="sentence"><div><small>04　/　记忆取舍</small><h2>少一句，会差在哪？</h2><p>试着拿掉最后一句，看看能确认的事有什么变化。</p><p class="fine">这是固定示例。程序能检查记录的变化，无法保证预测模型会怎么答。</p></div><div class="choice"><p>【校对】T-22 的代称是山风。</p><p class="adjacent" hidden>【校对】T-221 的代称是月光。</p><p class="decisive">【校对】更正，T-22 的代称改成海浪。</p><label><input id="correct" type="checkbox" checked> 保留更正</label>　<label><input id="noise" type="checkbox"> 多放邻近工单</label><p role="status" class="change"></p><p class="fine">桌面版可在个人库的「驗收回執 → 查看記憶取捨」追查原句。</p></div></article>
 <script>(()=>{const one=s=>document.querySelector(s),c=one('#correct'),n=one('#noise');function inspect(){one('.decisive').hidden=!c.checked;one('.adjacent').hidden=!n.checked;one('.change').textContent=(c.checked?'T-22 采用海浪。':'只剩山风，会漏掉更正。')+(n.checked?'月光属于 T-221，不影响这张单。':'')}c.onchange=n.onchange=inspect;inspect()})()</script>
 <article class="question"><div><small>05　/　最后一次，还是更改前？</small><h2>资料找到了，怎么还说不知道？</h2><p>“之前的收件人”有两种读法。有些回答把它理解为更改前的人。切换问法，看看同一份记录怎么用。</p><p class="fine">固定示例。核对的是你说过什么。模型仍可能答错。</p></div><div class="choice"><p>P-56 收件人是小文。</p><p>后来 P-56 收件人改成阿信。</p><label><input id="prior" type="checkbox"> 改问“更改前寄给谁？”</label><p role="status" class="reading"></p><p class="fine">只说“之前”时默认取最后指定。查不到旧值时不能用新人名补上。</p></div></article>
 <script>(()=>{const toggle=document.querySelector('#prior'),out=document.querySelector('.reading');function update(){out.textContent=toggle.checked?'更改前 ｜ 小文':'最后指定 ｜ 阿信'}toggle.onchange=update;update()})()</script>
-<article><div><small>06　/　QWEN4</small><h2>答对了，文件也对吗？</h2><p>本地 Hermes 和千问 4，三组各做 480 件受控工作。前五行回读 CSV 或 JSON，后五行核对最终文字。仅第一行真正压缩长对话。开发和重测题均已见过。新题封存后才执行，单次结果无法保证下次成功。</p><a href="https://github.com/s75421/Sumeru/releases/download/v4.5.0/Sumeru-4.5.0-trials.zip">逐题记录与复核程序 ↓</a><br><a href="https://github.com/s75421/Sumeru/blob/main/docs/4.5.md">测试方法与失败案例 ↗</a></div><table><caption>通过件数 · 每行标出题数</caption><thead><tr><th>验收</th><th>无</th><th>4.4</th><th>4.5</th></tr></thead><tbody><tr><th scope="row">压缩后交付<small> / 12</small></th><td>9</td><td>12</td><td>12</td></tr><tr><th scope="row">工作存档<small> / 24</small></th><td>12</td><td>24</td><td>23</td></tr><tr><th scope="row">跨对话开发<small> / 42</small></th><td>18</td><td>20</td><td>42</td></tr><tr><th scope="row">修正后复测<small> / 30</small></th><td>11</td><td>11</td><td>26</td></tr><tr><th scope="row">独立新题<small> / 24</small></th><td>11</td><td>12</td><td>15</td></tr><tr><th scope="row">多轮交接<small> / 72</small></th><td>18</td><td>51</td><td>61</td></tr><tr><th scope="row">工单重放<small> / 144</small></th><td>86</td><td>140</td><td>143</td></tr><tr><th scope="row">旧口语<small> / 60</small></th><td>15</td><td>53</td><td>52</td></tr><tr><th scope="row">规格追问<small> / 48</small></th><td>12</td><td>43</td><td>42</td></tr><tr><th scope="row">信息不足<small> / 24</small></th><td>23</td><td>22</td><td>24</td></tr></tbody></table></article>
+<article><div><small>06　/　QWEN4</small><h2>工作完成了吗？</h2><p>每组 618 件受控工作，另有 18 件相近字段诊断。表内是部分结果，两个子项包含在跨对话编辑内。数据为虚构，使用实际 Hermes 和千问 4。只有压缩行触发真实长对话压缩。拒存单独检查数据库，分数越低越好。</p><a href="https://github.com/s75421/Sumeru/releases/download/v4.6.0/Sumeru-4.6.0-trials.zip">逐题数据与验算程序 ↓</a><br><a href="https://github.com/s75421/Sumeru/blob/main/docs/4.6.md">试验方法与失败案例 ↗</a></div><table><thead><tr><th>验收</th><th>无</th><th>4.5</th><th>4.6</th></tr></thead><tbody><tr><th scope="row">跨对话编辑<small> / 216</small></th><td>94</td><td>136</td><td>182</td></tr><tr><th scope="row">需要历史值<small> / 111</small></th><td>0</td><td>38</td><td>86</td></tr><tr><th scope="row">全新口语<small> / 48</small></th><td>22</td><td>21</td><td>34</td></tr><tr><th scope="row">实际读表<small> / 18</small></th><td>6</td><td>6</td><td>17</td></tr><tr><th scope="row">压缩后交件<small> / 12</small></th><td>8</td><td>12</td><td>11</td></tr><tr><th scope="row">工单与交接<small> / 72</small></th><td>18</td><td>67</td><td>66</td></tr><tr><th scope="row">口头拒存仍写入<small> / 72</small></th><td>—</td><td>67</td><td>14</td></tr></tbody></table></article>
 <article><div><small>07　/　须弥芥</small><h2>名字的由来</h2></div><div><p>“纳须弥于芥子”是这个项目最初的构想。把想法、对话和工作原件留在一个小地方，当下只带回需要的几句话。换个模型，原件还在。</p><a href="guide401.html#zh-Hans/0">浏览 4.0.1 原互动导览 ↗</a></div></article>
-<footer><a href="https://github.com/s75421/Sumeru/releases/tag/v4.5.0">GitHub · 4.5.0</a><a href="https://github.com/s75421/Sumeru/issues/new?template=trial.yml">用虚构数据反馈</a><a href="https://github.com/s75421/Sumeru/blob/main/NOTICE.md">开源许可待定</a></footer></main>
+<footer><a href="https://github.com/s75421/Sumeru/releases/tag/v4.6.0">GitHub · 4.6.0</a><a href="https://github.com/s75421/Sumeru/issues/new?template=trial.yml">用虚构数据反馈</a><a href="https://github.com/s75421/Sumeru/blob/main/NOTICE.md">开源许可待定</a></footer></main>
 <script>const q=[...document.querySelectorAll('blockquote')],a=document.querySelector('.answer'),b=document.querySelector('button');let n=1;function show(){q.forEach((e,i)=>e.hidden=i>=n);a.hidden=n!==3;b.hidden=n===3}b.onclick=()=>{n++;show()};show()</script></body></html>
