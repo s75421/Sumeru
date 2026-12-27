@@ -32,7 +32,7 @@ class View:
         self.path = path
         self.busy = False
         self.events = queue.Queue()
-        root.title("須彌芥 4.1　｜　獨立外部記憶")
+        root.title("須彌芥 4.2　｜　獨立外部記憶")
         root.geometry(
             f"{min(1100, root.winfo_screenwidth() - 30)}x{min(860, root.winfo_screenheight() - 85)}"
         )
@@ -68,7 +68,7 @@ class View:
         self.status = tk.StringVar(value="可直接搜尋，也可在「新增記憶」保存原話或檔案。")
         tk.Label(
             root,
-            text="  須彌芥   /   4.1     獨立外部記憶",
+            text="  須彌芥   /   4.2     獨立外部記憶",
             anchor="w",
             bg="#163f3c",
             fg="#f4fcf9",
@@ -94,6 +94,7 @@ class View:
         row = self.line(self.audit_tab)
         self.entry(row, "專案", "ap", 14, True)
         self.button(row, "讀取最近回執", self.load_receipts)
+        self.button(row, "查看記憶取捨", self.load_choices)
         self.button(row, "核對手上的檔案", self.match_receipt)
         self.reports = []
         checks = self.tab("可靠性與效益")
@@ -238,7 +239,7 @@ class View:
         self.out = self.box(note, 22)
         self.label(
             manage,
-            "各項操作只作用於 4.1 獨立記憶庫。同步會從須彌芥舊文件庫複製新資料，保留舊版本。",
+            "各項操作只作用於 4.2 獨立記憶庫。同步會從須彌芥舊文件庫複製新資料，保留舊版本。",
         )
         line = self.line(manage)
         for name, cmd in [
@@ -296,6 +297,16 @@ class View:
         self.button(line, "Hermes", lambda: self.book.select(self.start.tab))
         self.refresh_marker()
 
+    def load_choices(self):
+        from sumeru.context.review import explain
+
+        def fill(data):
+            self.rt.delete(*self.rt.get_children())
+            self.reports = []
+            self.write(self.audit_text, explain(data))
+
+        self.submit("choices", fill, project=self.v("ap"))
+
     def load_receipts(self):
         def fill(items):
             self.rt.delete(*self.rt.get_children())
@@ -328,7 +339,10 @@ class View:
                     "判定範圍　" + str(r.get("scope") or "依舊版回執"),
                     "交叉核對　" + "、".join(r.get("checks") or ["本次未記錄"]),
                     "檢查項目　" + "、".join(r.get("metrics") or []),
-                    "規格原件　" + "、".join("#" + str(n) for n in r.get("evidence") or []),
+                    "規格原件　"
+                    + "、".join(
+                        "本輪" if n == 0 else "#" + str(n) for n in r.get("evidence") or []
+                    ),
                     "工作識別　" + str(r.get("sample") or "無"),
                     "輸入指紋　" + str(r.get("source_sha") or "無"),
                     "規格指紋　" + str(r.get("spec_sha") or "無"),

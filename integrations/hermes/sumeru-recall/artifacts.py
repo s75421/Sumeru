@@ -4,6 +4,7 @@ import json
 import re
 from pathlib import Path
 
+from . import manifest
 from .client import DATA, LOG, dump, run, sha
 from .hooks import timeline, turn
 
@@ -15,6 +16,7 @@ def inspect_io(record, name, args, obj, status, call):
     """Only correlate this turn's own verified local file calls."""
     if not isinstance(obj, dict):
         obj = {}
+    manifest.observe(record, name, args, obj, status)
     if name == FILE_READ:
         if not record.get("context"):
             return
@@ -106,6 +108,13 @@ def verify_turn(record, session, tid):
     if not record or (DATA / "passive-paused").exists():
         return
     if "verified" in record:
+        return record["verified"]
+    if manifest.binding(record):
+        try:
+            record["verified"] = manifest.conclude(record, session, tid)
+        except Exception as exc:
+            LOG.warning("Sumeru cannot read delivery %s", type(exc).__name__)
+            record["verified"] = "須彌芥獨立驗收　無法確認，讀回成品時發生錯誤。"
         return record["verified"]
     info = record.get("context") or {}
     if info.get("memory_check") and not record.get("delivery"):
@@ -440,6 +449,16 @@ def observe_tool(
 
 
 def worksheet(tool_name="", result=None, status="", session_id="", turn_id="", **kw):
+    review = manifest.feedback(
+        tool_name=tool_name,
+        result=result,
+        status=status,
+        session_id=session_id,
+        turn_id=turn_id,
+        **kw,
+    )
+    if review is not None:
+        return review
     # For new scopes and after independently verified errors. Keep all original tool fields.
     if tool_name != FILE_READ or status != "ok" or not isinstance(result, str):
         return

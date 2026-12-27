@@ -15,6 +15,10 @@ from sumeru.operations import compute
 
 
 def main(r):
+    if "inspect_delivery" in r:
+        from sumeru.context.delivery import inspect_delivery
+
+        return inspect_delivery(**r["inspect_delivery"])
     if "concept" in r:
         return compute(r["concept"])
     data = Path(r["data"])
@@ -77,6 +81,27 @@ def main(r):
                     if not row or trust(c, row) == "damaged":
                         return clear(out, "原件校驗不符，無法確認。")
                 return out
+            if not r.get("timeline") and not e.get("omit") and not out.get("continuity_error"):
+                from sumeru.context.decision import plan
+
+                decision = plan(c, root, e)
+                if decision is not None:
+                    c.execute(
+                        "CREATE TABLE IF NOT EXISTS choice42(root TEXT, tid TEXT, report TEXT, PRIMARY KEY(root,tid))"
+                    )
+                    audit = {k: v for k, v in decision.items() if k not in ("context", "contract")}
+                    c.execute(
+                        "INSERT OR REPLACE INTO choice42 VALUES(?,?,?)",
+                        (root, e["turn"], enc(audit)),
+                    )
+                    c.execute(
+                        "INSERT OR REPLACE INTO seen37 VALUES(?,?,?,?)",
+                        (root, e["turn"], epoch, enc([n for n in decision.get("refs", []) if n])),
+                    )
+                    out.pop("resume", None)
+                    out.pop("context_evidence", None)
+                    out["decision"] = decision
+                    return out
             direct = bool(r.get("timeline"))
             ctx = out if direct else out.get("resume", {})
             if not epoch and not e.get("long") and not ctx and len(window(c, root)) == 1:

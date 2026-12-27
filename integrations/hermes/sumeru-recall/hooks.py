@@ -257,6 +257,8 @@ def pre(
                 event=dict(
                     kind="user",
                     long=long,
+                    no_cross=not sender_id
+                    and str(platform).lower() not in ("cli", "desktop", "tui"),
                     model=model,
                     session=session_id,
                     turn=turn_id,
@@ -272,6 +274,13 @@ def pre(
                 SCOPES.popitem(last=False)
         if res.get("omit"):
             record["omit"] = True
+        decision = res.get("decision")
+        if decision is not None:
+            record["decision"] = decision
+            text = decision.get("context")
+            if text:
+                return {"context": text}
+            return
         extra = res.get("resume") or {}
         if extra:
             record["resume"] = extra

@@ -13,6 +13,7 @@ docs/4.0.1.en.md
 docs/4.0.1.zh-Hans.md
 docs/4.0.1.zh-Hant.md
 docs/4.1.md
+docs/4.2.md
 docs/architecture.md
 docs/four.md
 docs/quickstart.md
@@ -24,6 +25,7 @@ integrations/hermes/sumeru-recall/artifacts.py
 integrations/hermes/sumeru-recall/client.py
 integrations/hermes/sumeru-recall/hooks.py
 integrations/hermes/sumeru-recall/host.py
+integrations/hermes/sumeru-recall/manifest.py
 integrations/hermes/sumeru-recall/plugin.yaml
 integrations/hermes/sumeru-recall/receipts.py
 integrations/hermes/sumeru-recall/sdk.py
@@ -38,7 +40,10 @@ src/sumeru/cli.py
 src/sumeru/config.py
 src/sumeru/connect.py
 src/sumeru/context/__init__.py
+src/sumeru/context/decision.py
+src/sumeru/context/delivery.py
 src/sumeru/context/lens.py
+src/sumeru/context/review.py
 src/sumeru/context/selection.py
 src/sumeru/context/tables.py
 src/sumeru/conversation/__init__.py
@@ -101,6 +106,7 @@ tests/scenarios.py
 tests/test_architecture.py
 tests/test_connect.py
 tests/test_continuity.py
+tests/test_decision.py
 tests/test_four.py
 tests/test_hermes.py
 tests/test_memory.py
@@ -111,4 +117,5 @@ tools/check_phrases.py
 tools/desktop.py
 tools/portable.py
 tools/release.py
+tools/review_42.py
 tools/review_trials.py

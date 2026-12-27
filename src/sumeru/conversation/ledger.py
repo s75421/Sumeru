@@ -75,6 +75,7 @@ def init(c):
     CREATE TABLE IF NOT EXISTS offers37(code text primary key,src text,upto integer,mode text);
     CREATE TABLE IF NOT EXISTS seen37(root text,tid text,epoch integer,sources text,primary key(root,tid));
     CREATE INDEX IF NOT EXISTS tid37 ON agent37(root,tid,kind);
+    CREATE INDEX IF NOT EXISTS idx42_project ON agent37(project,kind,id);
     CREATE INDEX IF NOT EXISTS idx37_activity ON agent37(root,id);
     CREATE VIRTUAL TABLE IF NOT EXISTS search37 USING fts5(words);
     """)

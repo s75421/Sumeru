@@ -38,6 +38,8 @@ def cleanup(session_id="", turn_id="", **kwargs):
     if ctx and not ctx.get("omit"):
         text = kwargs.get("assistant_response") or ctx.get("narrative", "")
         if isinstance(text, str) and text.strip():
+            if text.startswith("須彌芥獨立驗收") and "模型原答（以實檔驗收為準）" in text:
+                text = text.split("模型原答（以實檔驗收為準）", 1)[-1].strip()
             text = re.split(r"(?m)^須彌芥(?:查閱紀錄|原件核對|獨立驗收)", text)[0].strip()
             if text:
                 timeline(
@@ -86,7 +88,7 @@ def register_legacy(ctx):
     ctx.register_hook("post_tool_call", observe_tool)
     ctx.register_hook("post_tool_call", receipts.observe)
     ctx.register_hook("transform_llm_output", receipts.finish)
-    logging.getLogger(__name__).info("Sumeru 4.1.0 registered sumeru_recall")
+    logging.getLogger(__name__).info("Sumeru 4.2.0 registered sumeru_recall")
     ctx.register_hook("post_compaction", lambda **kw: compact(receipts, **kw))
     ctx.register_hook("subagent_start", spawn_child)
     ctx.register_hook("subagent_stop", child)

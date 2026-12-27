@@ -9,11 +9,11 @@
 
 ## Windows x64 安裝精靈 / 安装向导 / Installer
 
-安裝精靈從公開的 4.1.0 wheel 和下列 Windows 版本的 Python 建置。安裝時顯示隨附元件條款。專案本身的開源授權仍未選定。舊版可攜 ZIP 未公開發行。
+安裝精靈從公開的 4.2.0 wheel 和下列 Windows 版本的 Python 建置。安裝時顯示隨附元件條款。專案本身的開源授權仍未選定。舊版可攜 ZIP 未公開發行。
 
-安装向导使用公开的 4.1.0 wheel 和下列 Windows 版 Python。安装时会显示随附组件的条款。项目自身的开源许可证尚未选定。旧版便携 ZIP 未公开发布。
+安装向导使用公开的 4.2.0 wheel 和下列 Windows 版 Python。安装时会显示随附组件的条款。项目自身的开源许可证尚未选定。旧版便携 ZIP 未公开发布。
 
-This installer uses the published Sumeru 4.1.0 wheel and a subset of the Windows Python distribution below. The open-source license for Sumeru itself is still undecided. The earlier portable ZIP is not distributed.
+This installer uses the published Sumeru 4.2.0 wheel and a subset of the Windows Python distribution below. The open-source license for Sumeru itself is still undecided. The earlier portable ZIP is not distributed.
 
 - [Python Build Standalone release 20260814](https://github.com/astral-sh/python-build-standalone/releases/tag/20260814) · CPython 3.12.14, x86_64-pc-windows-msvc, install_only_stripped. Runtime files are unchanged. The bundle selects libraries for the desktop app, uses an isolated python312._pth and includes Sumeru as a separate package. No pip, personal profiles or model weights are included.
 - Read `runtime/LICENSE.txt` for the Python license and Additional Conditions for this Windows binary build. The Windows runtime components shipped with CPython are included for use with that interpreter. The installer includes the applicable notices under `licenses`, including Tcl/Tk, SQLite, OpenSSL 3, zlib, bzip2, liblzma, libffi, Expat and libmpdec.

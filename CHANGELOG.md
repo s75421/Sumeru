@@ -1,5 +1,12 @@
 # 版本紀錄
 
+## 4.2.0 · Windows preview
+
+- Compare scoped source sentences before supplying a correction, cancellation or manifest to Hermes. Inspect the original sentence offsets from the desktop.
+- Look up matching user instructions across chats in the same personal vault with explicit project headers. Keep independent histories and the original records.
+- Compare a supported local CSV with the expected three fields on disk. Show the verdict separately from model prose, including missing evidence and changed files.
+- See [paired trials and limitations](docs/4.2.md). Neither a different model nor a retrained model is required.
+
 ## 4.1.0 · Windows preview
 
 - Added a three-language first-run lookup, per-profile Hermes discovery, explicit plugin setup, registry and worker verification, backups and disconnect.

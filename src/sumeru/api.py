@@ -76,6 +76,10 @@ class Memory:
             return (summary if action == "witness" else performance)(
                 self, options.get("project", "")
             )
+        if action == "choices":
+            from .context.review import recent
+
+            return recent(m, **options)
         if action == "receipts":
             from sumeru.conversation.objective import recent
 

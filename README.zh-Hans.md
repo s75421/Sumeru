@@ -4,13 +4,13 @@
 
 **把原话保存在模型外，用一小段有出处的记忆，把事情接着做下去。**
 
-[互动导览](https://s75421.github.io/Sumeru/#zh-Hans/0) · [下载 4.1.0](https://github.com/s75421/Sumeru/releases/tag/v4.1.0) · [实测与版本说明](docs/4.1.md) · [许可说明](NOTICE.md)
+[互动导览](https://s75421.github.io/Sumeru/#zh-Hans/0) · [下载 4.2.0](https://github.com/s75421/Sumeru/releases/tag/v4.2.0) · [实测与版本说明](docs/4.2.md) · [许可说明](NOTICE.md)
 
 须弥芥是独立的本地外部记忆系统。你可以自己查、用 Python 接入其他工具，或让 Hermes 在对话中找回原文。数据保存在 SQLite，核心可离线使用，无需显卡或语言模型。更换模型时，保留数据库和查询接口即可沿用记录。
 
-> 4.1.0 候选版。桌面和口语规则以繁体中文为主。Windows 安装文件由项目自签。开源许可证待定。
+> 4.2.0 候选版。桌面和口语规则以繁体中文为主。Windows 安装文件由项目自签。开源许可证待定。
 
-[安装 Windows 版](https://github.com/s75421/Sumeru/releases/download/v4.1.0/Sumeru-4.1.0-Setup-x64.exe) · [看操作短片](https://s75421.github.io/Sumeru/Sumeru-zh-Hans.mp4) · [查看对照结果](docs/4.1.md) · [使用反馈](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
+[安装 Windows 版](https://github.com/s75421/Sumeru/releases/download/v4.2.0/Sumeru-4.2.0-Setup-x64.exe) · [看操作短片](https://s75421.github.io/Sumeru/Sumeru-zh-Hans.mp4) · [查看对照结果](docs/4.2.md) · [使用反馈](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
 
 ### 让 Hermes 找回后来改过的那句话
 
@@ -18,13 +18,15 @@
 
 1. 安装后打开须弥芥。如果已有原生 Windows Hermes，选择配置目录，点“接入 Hermes”，核对路径后确认。
 2. 看到排序验证成功后，重新打开已经运行的 Hermes。先用虚构内容试用。停用时点“解除接入”，再重启 Hermes。卸载前请先解除。
-3. 在 Hermes 1.1.1 和本机 Qwen4 上，144 组受控工单从 88 组答对提高到 137 组，也有 3 组反而退步。这组重放历史记录，另有原生压缩后按实际 CSV 验收的工作测试，两组结果分开报告。
+3. 试试跨对话更正。先说「【打样校对】T-22 的代称是山风。」再说「【打样校对】更正，T-22 的代称换成海浪。」同一账号和配置打开新对话，问「【打样校对】帮我查 T-22 的代称是什么？」繁体中文规则覆盖更广。
 
 插件会在本机保存新对话和部分工具结果，检索片段可能交给你设置的模型服务。程序不会替你重启 Hermes。
 
-**原生压缩后，接入组交对的 CSV 更少。** 请核对实际文件。新开对话也不要假设它会自动找到每条记录。
+**该给哪一句？** 4.2 会试着拿掉更正、放回旧值，查看结论是否改变。选择个人库，进「驗收回執」按「查看記憶取捨」，可查看原句和事件编号。能找出改变证据的句子，无法保证预知模型会不会答错。
 
-![Sumeru 4.1 · Hermes](https://s75421.github.io/Sumeru/Sumeru-zh-Hans.png)
+**模型说存好了，还要看文件。** 对于支持的单行 CSV，Hermes 写入后可读回并检查来源路径、字节数和哈希。没有可核对的成品时会说明限制。请看 [三组实测和局限](docs/4.2.md)。
+
+![Sumeru 4.2 · Hermes](https://s75421.github.io/Sumeru/Sumeru-zh-Hans.png)
 
 ## 名字的由来
 
@@ -50,7 +52,7 @@
 
 ### Windows x64
 
-[下载 Windows x64 安装向导](https://github.com/s75421/Sumeru/releases/download/v4.1.0/Sumeru-4.1.0-Setup-x64.exe) · [校验码 (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v4.1.0/Sumeru-4.1.0-SHA256.txt)
+[下载 Windows x64 安装向导](https://github.com/s75421/Sumeru/releases/download/v4.2.0/Sumeru-4.2.0-Setup-x64.exe) · [校验码 (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v4.2.0/Sumeru-4.2.0-SHA256.txt)
 
 Windows 10／11 x64 安装包包含 Python。安装程序和入门页提供三种语言，其他桌面页面主要使用繁体中文。
 
@@ -67,10 +69,10 @@ Windows 10／11 x64 安装包包含 Python。安装程序和入门页提供三�
 在空白测试文件夹中，使用独立的 Python 3.11 或 3.12 环境。SQLite 需要支持 FTS5、trigram 和 JSON。
 
 - **自己使用**　下载 `.whl`，在下载目录运行下方命令。桌面界面另需 Tk，可用 `python -m sumeru gui` 打开。
-- **接入 Hermes 或复测**　下载 `Sumeru-4.1.0-source.zip`，解压进入 `Sumeru`，将第一行换成 `python -m pip install .`。安装构建工具可能需要联网。
+- **接入 Hermes 或复测**　下载 `Sumeru-4.2.0-source.zip`，解压进入 `Sumeru`，将第一行换成 `python -m pip install .`。安装构建工具可能需要联网。
 
 ```sh
-python -m pip install ./sumeru_external_memory-4.1.0-py3-none-any.whl
+python -m pip install ./sumeru_external_memory-4.2.0-py3-none-any.whl
 python -m sumeru demo
 ```
 

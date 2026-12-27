@@ -258,6 +258,8 @@ class Receipts:
                 rec["model"] = ""
             rec["narrative"] = response_text[:16000]
         objective = verify_turn(rec, session_id, turn_id)
+        if rec and rec.get("decision", {}).get("contract") and objective:
+            return objective + "\n\n模型原答（以實檔驗收為準）\n" + response_text
         base = response_text
         if not rows and objective:
             if re.search(r"(?:原件(?:編號)?|sid)\s*[#：:]?\s*\d+", base, re.I):

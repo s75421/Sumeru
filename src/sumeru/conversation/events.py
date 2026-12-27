@@ -12,6 +12,18 @@ def handle(r):
     user = r.get("owner")
     private = data / "passive" / (user + ".sqlite3") if user else None
     shared = data / "vault.sqlite3"
+    if r.get("manifest_receipt"):
+        from sumeru.context.delivery import persist
+
+        if (
+            not private
+            or not private.is_file()
+            or (data / "passive-paused").exists()
+            or (data / "context-paused").exists()
+        ):
+            return {}
+        with Memory(private) as app:
+            return persist(app, r["manifest_receipt"])
     if r.get("worksheet"):
         if (
             not private

@@ -264,9 +264,9 @@ class Start:
         replace = (home / "plugins" / link.NAME).exists() and not link.statefile(home).exists()
         if n == 9:
             warning = (
-                "排序驗證只確認工具可用。這次壓縮後寫檔測試，接入組錯得更多。請先用測試設定檔，交付前核對實際檔案。",
-                "排序验证只确认工具可用。本次压缩后写文件测试，接入组错误更多。请先用测试配置，交付前核对实际文件。",
-                "A sorting check confirms tool access. File accuracy fell after compaction in our trial. Try a test profile first and inspect actual outputs.",
+                "排序驗證只確認工具可用。記憶找對仍可能寫錯。請先用測試設定檔，交付前核對實際檔案。",
+                "排序验证只确认工具可用。记忆找对仍可能写错。请先用测试配置，交付前核对实际文件。",
+                "A sorting check confirms tool access. Even a correct reply can leave a wrong file. Try a test profile first and inspect actual outputs.",
             )
             msg += "\n\n" + warning[self.lang]
         if replace and n == 9:
