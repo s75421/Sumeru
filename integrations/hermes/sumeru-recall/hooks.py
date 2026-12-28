@@ -228,9 +228,12 @@ def observe_stop(session_key="", reason="", **kw):
 
 
 def compact(receipts, session_id="", old_session_id="", kind="", reason="", **kw):
-    if not session_id or (DATA / "passive-paused").exists():
-        return
+    from . import scene_link
+
+    linked = False
     try:
+        if not session_id or (DATA / "passive-paused").exists():
+            return
         confirm = run(
             dict(
                 timeline=dict(
@@ -238,11 +241,14 @@ def compact(receipts, session_id="", old_session_id="", kind="", reason="", **kw
                 )
             )
         )
-        if confirm.get("status") != "linked":
+        linked = confirm.get("status") == "linked"
+        if not linked:
             return
     except Exception as exc:
         LOG.warning("Sumeru compaction receipt unavailable %s", type(exc).__name__)
         return
+    finally:
+        scene_link.rebind(old_session_id, session_id, linked=linked)
     with LOCK:
         if old_session_id and old_session_id != session_id:
             for mapping in [TURNS, RECENT]:
@@ -306,6 +312,7 @@ def pre(
     model = model if isinstance(model, str) and 0 < len(model) <= 180 else ""
     record = dict(
         tid=turn_id,
+        platform=platform,
         model=model,
         task=task_id,
         created=time.monotonic(),
@@ -329,7 +336,10 @@ def pre(
             focus = selected
             if watch and not (DATA / "passive-paused").exists():
                 record["watch"] = watch[0]
-    if (DATA / "passive-paused").exists():
+    if (DATA / "passive-paused").exists() or re.match(r"(?i)^\s*/private(?:\s|$)", user_message):
+        from . import scene_link
+
+        scene_link.drop(session_id)
         return
     try:
         with LOCK:
@@ -348,8 +358,36 @@ def pre(
             if not hints:
                 focus = {}
 
+        try:
+            from . import scene_link
+
+            item = scene_link.take(
+                session_id,
+                record,
+                not pending and retain and prior.get("project") in (None, "", "一般"),
+            )
+            if item:
+                brief = scene_link.bind(record, item)
+                hints = scene_link.hints(item)
+                focus = item["focus"]
+        except Exception as exc:
+            LOG.warning("Work point unavailable %s", type(exc).__name__)
+
         def present(text=""):
-            note = "\n".join(x for x in (text, brief) if x)
+            local_note = brief
+            if not record.get("omit") and not record.get("resume"):
+                if record.get("scene") and not text:
+                    local_note = (
+                        "本輪位置 "
+                        + dump(record["scene"]["work_point"])
+                        + "。須彌芥沒有提供這格的定案。若這次也沒給新值，保留原檔，只用文字回覆。"
+                    )
+                elif record.get("unbound_sheet") and text:
+                    # A replay of an earlier file open is not a cell selection.
+                    source = record["unbound_sheet"]
+                    if source in text or dump(source)[1:-1] in text:
+                        local_note = "前次開檔只代表讀過表格，未取得這次的選取位置。需靠選取才能填時，保留原檔，只用文字回覆。"
+            note = "\n".join(x for x in (text, local_note) if x)
             return {"context": note} if note else None
 
         res = run(
@@ -383,6 +421,10 @@ def pre(
             if len(SCOPES) > 512:
                 SCOPES.popitem(last=False)
         record["omit"] = bool(not res or res.get("omit") or not retain)
+        if kw.get("experience") and not record["omit"]:
+            from . import evidence
+
+            evidence.begin(record, session_id, sender_id, focus.get("workspace"))
         decision = res.get("decision")
         if decision is not None:
             record["decision"] = decision

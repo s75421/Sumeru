@@ -243,11 +243,28 @@ def observe_tool(
     if ctx.get("omit"):
         return
     try:
-        obj = (
-            json.loads(result)
-            if isinstance(result, str) and result.lstrip().startswith("{")
-            else result
-        )
+        obj = result
+        if isinstance(result, str) and result.lstrip().startswith("{"):
+            try:
+                obj = json.loads(result)
+            except (ValueError, RecursionError):
+                # A truncated payload cannot verify an edit or prove a successful read.
+                # Retain its hook status in the catalog and its digest in the ledger.
+                obj = {"sumeru_parse": "incomplete"}
+                inspect_io(ctx, tool_name, kw.get("args") or {}, obj, "unknown", tool_call_id)
+                timeline(
+                    ctx,
+                    session_id,
+                    turn_id,
+                    "tool37",
+                    tool=tool_name,
+                    args={},
+                    raw=obj,
+                    status="unknown",
+                    call=tool_call_id,
+                    sha=sha(result),
+                )
+                return
         if not isinstance(obj, dict):
             obj = {}
         inspect_io(ctx, tool_name, kw.get("args") or {}, obj, status, tool_call_id)
@@ -487,7 +504,13 @@ def worksheet(tool_name="", result=None, status="", session_id="", turn_id="", *
         from .selection import sheet
 
         view = sheet(
-            record, session_id, turn_id, result, (kw.get("args") or {}).get("path"), current_file
+            record,
+            session_id,
+            turn_id,
+            result,
+            (kw.get("args") or {}).get("path"),
+            current_file,
+            kw.get("args"),
         )
         if view:
             return view

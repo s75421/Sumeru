@@ -51,7 +51,9 @@ def environment():
 
 
 class Client:
-    def __init__(self):
+    def __init__(self, module="sumeru.bridge", *, retry=True):
+        self.module = module
+        self.retry = retry
         self.lock = threading.RLock()
         self.proc = None
         self.count = 0
@@ -84,7 +86,7 @@ class Client:
                 if not self.proc or self.proc.poll() is not None:
                     self.close()
                     self.proc = subprocess.Popen(
-                        [str(PY), "-B", "-I", "-X", "utf8", "-m", "sumeru.bridge", "--pipe"],
+                        [str(PY), "-B", "-I", "-X", "utf8", "-m", self.module, "--pipe"],
                         stdin=subprocess.PIPE,
                         stdout=subprocess.PIPE,
                         stderr=subprocess.DEVNULL,
@@ -121,9 +123,11 @@ class Client:
                     except Exception:
                         pass
                 self.close()
+                if not self.retry:
+                    raise
                 # Each observation has a stable key. Read operations may always be retried.
                 once = subprocess.run(
-                    [str(PY), "-B", "-I", "-X", "utf8", "-m", "sumeru.bridge"],
+                    [str(PY), "-B", "-I", "-X", "utf8", "-m", self.module],
                     input=line,
                     capture_output=True,
                     timeout=timeout,
@@ -147,5 +151,5 @@ def run(payload):
         5 if "event" in payload or "timeline" in payload else 24,
     )
     if packet.get("error") or packet.get("continuity_error"):
-        LOG.warning("Sumeru 4.0 operation incomplete %s", packet.get("error", "continuity"))
+        LOG.warning("Sumeru operation incomplete %s", packet.get("error", "continuity"))
     return packet

@@ -13,6 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = "release-files.txt"
 NEEDED = {
     "pyproject.toml",
+    "src/sumeru5/hermes.py",
+    "src/sumeru5/journal.py",
+    "tests/audit_cases.json",
     "README.md",
     "src/sumeru/conversation/reference.json",
     "src/sumeru/vault/schema.sql",
@@ -87,7 +90,9 @@ def audit_wheel(folder, sources):
     wheels = list(folder.glob("*.whl"))
     ensure(len(wheels) == 1, "expected one wheel")
     expected = {
-        k.removeprefix("src/"): v for k, v in sources.items() if k.startswith("src/sumeru/")
+        k.removeprefix("src/"): v
+        for k, v in sources.items()
+        if k.startswith(("src/sumeru/", "src/sumeru5/"))
     }
     version = re.search(r'__version__\s*=\s*"([^"]+)"', expected["sumeru/_version.py"].decode())[1]
     project = tomllib.loads(sources["pyproject.toml"].decode())["project"]

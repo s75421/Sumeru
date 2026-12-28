@@ -1,5 +1,12 @@
 # 版本紀錄
 
+## 5.0.0
+
+- Add a separate local journal with indexed retrieval, source tracing and surrounding conversation records. Use `python -m sumeru5 --help` to explore the standalone interface.
+- Add optional evidence queries to Hermes through `sumeru_recall`. Journal capture starts off. Use `python -m sumeru5.hermes` with `--status`, `--enable` or `--disable` in the same data directory as the adapter.
+- Keep structured values attached to their run, version, scope, metric and unit. Distinguish observations, reports, inferences, unknowns, explicit non-execution and conflicting sources.
+- See [繁體中文](docs/5.0.md) · [简体中文](docs/5.0.zh-Hans.md) · [English](docs/5.0.en.md) for setup, privacy, synthetic retrieval checks and limits. The 4.7 Hermes and Qwen 4 trials below remain historical.
+
 ## 4.7.0
 
 - Use the working table and its own column names to locate a quote. Keep the original sentence intact and separate historical context from the current action.

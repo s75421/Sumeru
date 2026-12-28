@@ -217,13 +217,14 @@ class Search:
                     ).fetchall(),
                 )
                 facets = defaultdict(int)
+                folded_query = norm(query)
                 for r in m.db.execute(
                     """select l.sid,l.tag from labels l join selected s on s.sid=l.sid
                      where l.rev=(select max(rev) from assignment where sid=l.sid and rev<=?)""",
                     (maxrev,),
                 ):
                     val = norm(r[1].split("/", 1)[-1])
-                    if len(val) > 1 and val in norm(query):
+                    if len(val) > 1 and val in folded_query:
                         facets[r[0]] += 1
                 add(
                     "分類",

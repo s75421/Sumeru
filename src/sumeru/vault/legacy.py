@@ -71,6 +71,16 @@ def sync(store, root, progress=None):
                     "select uid,id from source where kind='library' and uid like 'v01:%'"
                 )
             }
+            # A file now managed by the current vault keeps its own visibility timeline.
+            # Include withdrawn successors: a historical import must not revive their ancestor.
+            protected = set()
+            protected_uris = set()
+            for (sid,) in db.execute(
+                "select id from source where kind='library' and uid glob 'boot47:*'"
+            ):
+                row = store.source(sid)
+                protected.add(row["family"])
+                protected_uris.add(row["uri"])
             seen = set()
             for i, d in enumerate(docs, 1):
                 doc = d["id"]
@@ -86,6 +96,9 @@ def sync(store, root, progress=None):
                 )
                 active = d["is_current"]
                 seen.add(uid)
+                if "v01:" + sha(d["source_key"]) in protected or d["source"] in protected_uris:
+                    stats["skipped"] += 1
+                    continue
                 if uid in previous:
                     sid = previous[uid]
                     stats["existing"] += 1

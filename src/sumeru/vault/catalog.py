@@ -123,7 +123,16 @@ def verify_indexes(m):
         try:
             m.db.execute(f"insert into {table}({table},rank) values('integrity-check',1)")
         except sqlite3.DatabaseError as exc:
-            raise ValueError(f"{table} 全文索引不符，請執行 rebuild") from exc
+            name = getattr(exc, "sqlite_errorname", "") or "SQLITE_ERROR"
+            if name == "SQLITE_CORRUPT_VTAB":
+                raise ValueError(f"{table} 全文索引不符，先保留備份並核對原件再重建。") from exc
+            if name.startswith(("SQLITE_BUSY", "SQLITE_LOCKED")):
+                reason = "資料庫使用中，稍後再試"
+            elif name.startswith("SQLITE_READONLY"):
+                reason = "此檢查需要可寫的資料庫快照"
+            else:
+                reason = "請先檢查資料庫與執行環境"
+            raise ValueError(f"{table} 全文索引檢查未完成，{reason}（{name}）。") from exc
 
 
 def rebuild(m, migrating=False):

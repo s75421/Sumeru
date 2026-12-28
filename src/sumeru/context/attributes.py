@@ -366,6 +366,32 @@ def gather(q, rows):
     candidate = next((b for b in matching if b.relation), matching[0])
     if any(not b.point.num for b in matching):
         return dict(kind="quiet", state="current", context="", audit=[])
+    # Two parses of one verified sentence do not create two witnesses.
+    # Keep the sentence available but do not infer a field or authorise work.
+    p = candidate.point
+    if (
+        len(fields) == 1
+        and len(matching) == len(journal) == 2
+        and {b.point.op for b in matching} == {"set", "unclear"}
+        and all(
+            (b.point.num, b.point.start, b.point.end, b.point.quote)
+            == (p.num, p.start, p.end, p.quote)
+            for b in matching
+        )
+        and len(candidate.key) >= 3
+        and len(p.quote) <= 280
+        and not HEDGE.search(p.quote)
+        and any(num == p.num and text[p.start : p.end] == p.quote for num, text in rows)
+    ):
+        from sumeru.conversation.ledger import enc
+
+        return dict(
+            kind="quote_only",
+            state="unclear",
+            refs=[p.num],
+            context="同一段原話有多種解讀，僅供核對，不能據此認定已定案或執行。\n" + enc(p.quote),
+            audit=[dict(event=p.num, start=p.start, end=p.end, effect="historical_quote")],
+        )
     if (
         len(fields) > 1
         or len({(b.point.num, b.point.start, b.point.end) for b in matching}) < len(matching)

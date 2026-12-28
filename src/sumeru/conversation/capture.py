@@ -6,7 +6,7 @@ import re
 
 from sumeru.vault.chinese import FIELD
 from sumeru.vault.clock import iso, point
-from sumeru.vault.integrity import require
+from sumeru.vault.integrity import SOURCE, require, seal
 
 from .interpret import classify
 from .interpret import project as project_name
@@ -313,6 +313,13 @@ def experiences(app, p, s, at, known, question=""):
     if s:
         where.append("subject=?")
         params.append(s)
+    from .policy import revoked
+
+    until = point(known, 2**63 - 1, True)
+    where.append(
+        "(select active from visibility where sid=source.id and tx<=? order by tx desc limit 1)=1"
+    )
+    params.append(until)
     if (
         not s
         and len(
@@ -326,21 +333,20 @@ def experiences(app, p, s, at, known, question=""):
         > 1
     ):
         return dict(status="需確認專案或對象", evidence=[])
-    from .policy import revoked
-
-    until = point(known, 2**63 - 1, True)
-    where.append(
-        "(select active from visibility where sid=source.id and tx<=? order by tx desc limit 1)=1"
-    )
-    params.append(until)
     cuts = {}
     rows = []
     seen = set()
     groups = {}
-    for (sid,) in m.db.execute(
-        "select id from source where " + " and ".join(where) + " order by seen desc,id desc", params
+    for source in m.db.execute(
+        "select id,"
+        + ",".join(SOURCE)
+        + ",seal from source where "
+        + " and ".join(where)
+        + " order by seen desc,id desc",
+        params,
     ):
-        source = m.source(sid)
+        sid = source["id"]
+        require(source["seal"] == seal(source, SOURCE), "來源資訊校驗失敗")
         meta = json.loads(source["meta"])
         obs = meta.get("observation") or {}
         for seq, obs in enumerate(meta.get("samples") or [obs]):
@@ -349,10 +355,29 @@ def experiences(app, p, s, at, known, question=""):
                 obs["time"] = iso(source["seen"])
             if at and (not obs.get("time") or point(obs["time"]) > point(at, None, True)):
                 continue
-            ident = (source["subject"], source["kind"], source["sha"], seq)
+            # Same excerpt can carry different methods, versions or outcomes.
+            # Do not count a transport retry as an independent success.
+            ident = (
+                source["subject"],
+                source["kind"],
+                source["sha"],
+                seq,
+                meta.get("tool"),
+                obs.get("condition"),
+                obs.get("method"),
+                obs.get("outcome"),
+                obs.get("version"),
+                obs.get("metric"),
+                obs.get("result_text"),
+                obs.get("requirement"),
+                obs.get("criterion"),
+                bool(obs.get("truncated_fields")),
+            )
             if obs.get("sample"):
                 ident = (
                     source["subject"],
+                    source["kind"],
+                    bool(obs.get("truncated_fields")),
                     meta.get("tool"),
                     obs["sample"],
                     obs.get("condition"),

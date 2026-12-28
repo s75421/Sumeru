@@ -273,6 +273,7 @@ class Receipts:
                 )
                 if (
                     checked.get("note")
+                    and not re.search(r"(?:原件|sid)\s*[#：:]?\s*\d+", response_text, re.I)
                     and not rows
                     and not rec.get("delivery")
                     and not rec.get("watch")
@@ -281,11 +282,21 @@ class Receipts:
             except Exception as exc:
                 LOG.warning("Sumeru response check unavailable %s", type(exc).__name__)
         objective = verify_turn(rec, session_id, turn_id)
+        footer = "須彌芥查閱紀錄　" + ("、".join(rows) if rows else "本輪沒有查閱憑據")
+        claimed = set(re.findall(r"(?:原件(?:編號)?|sid)\s*[#：:]?\s*(\d+)", response_text, re.I))
+        missing = claimed - set(re.findall(r"原件 #(\d+)", footer))
+        for bank, n in re.findall(r"(個人|主庫)(?:庫)?原件\s*#?\s*(\d+)", response_text):
+            if not re.search(re.escape(bank + "原件 #" + n) + r"(?!\d)", footer):
+                missing.add(bank + " #" + n)
+        if missing:
+            footer += "。本回合未核對的原件編號 " + ", ".join(sorted(missing))
         if (
             rec
             and (rec.get("decision", {}).get("contract") or rec.get("work_status"))
             and objective
         ):
+            if rows or missing:
+                objective += "\n" + footer
             return objective + "\n\n模型原答（以實檔驗收為準）\n" + response_text
         base = response_text
         if not rows and objective:
@@ -298,14 +309,6 @@ class Receipts:
             ):
                 return response_text + "\n\n須彌芥查閱紀錄　本回合沒有對應查詢回條，編號尚未核對。"
             return
-        footer = "須彌芥查閱紀錄　" + "、".join(rows)
-        claimed = set(re.findall(r"(?:原件(?:編號)?|sid)\s*[#：:]?\s*(\d+)", response_text, re.I))
-        missing = claimed - set(re.findall(r"原件 #(\d+)", footer))
-        for bank, n in re.findall(r"(個人|主庫)(?:庫)?原件\s*#?\s*(\d+)", response_text):
-            if not re.search(re.escape(bank + "原件 #" + n) + r"(?!\d)", footer):
-                missing.add(bank + " #" + n)
-        if missing:
-            footer += "。本回合未核對的原件編號 " + ", ".join(sorted(missing))
         if objective:
             return response_text + "\n\n" + footer + "\n" + objective
         if footer not in response_text:

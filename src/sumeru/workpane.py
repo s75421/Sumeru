@@ -6,6 +6,8 @@ import io
 import json
 import os
 import threading
+import unicodedata
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,6 +17,9 @@ from .workspace import Workspace
 MAX_BYTES = 2 * 1024 * 1024
 MAX_ROWS = 2500
 MAX_CELLS = 60000
+# Keep manual savepoints available beyond the smaller Hermes observer limits.
+SCENE_BYTES = 192 * 1024
+SCENE_ROWS = 128
 
 
 def _json(x):
@@ -31,6 +36,7 @@ class Sheet:
     headers: tuple
     rows: list
     digest: str
+    scene_size_ok: bool = False
 
     def index(self, column):
         if column not in self.headers:
@@ -46,11 +52,52 @@ class Sheet:
         return rows
 
 
+def _headers(names):
+    headers = tuple(names)
+    if not 2 <= len(headers) <= 48 or any(
+        not h.strip() or len(h.encode()) > 512 or "\0" in h for h in headers
+    ):
+        raise ValueError("表頭需有 2 至 48 欄，每欄具名且不超過 512 位元組。")
+    if len(set(headers)) != len(headers):
+        raise ValueError("表頭有重複欄名，請先確認。")
+    return headers
+
+
+def _check_count(count, columns):
+    if count > MAX_ROWS or count * columns > MAX_CELLS:
+        raise ValueError("這個視窗一次最多 2,500 筆、60,000 個資料格。")
+
+
+def _json_rows(text):
+    def unique(pairs):
+        row = dict(pairs)
+        if len(row) != len(pairs):
+            raise ValueError("JSON 有重複欄名，請先確認。")
+        return row
+
+    try:
+        rows = json.loads(text, object_pairs_hook=unique)
+    except (json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError("無法讀取 JSON，請檢查格式。") from exc
+    if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
+        raise ValueError("JSON 需為含有一筆以上物件的陣列。")
+    headers = _headers(rows[0])
+    _check_count(len(rows), len(headers))
+    for n, row in enumerate(rows, 1):
+        if not isinstance(row, dict) or tuple(row) != headers:
+            raise ValueError(f"JSON 第 {n} 筆的欄名及順序需與首筆一致。")
+        for cell in row.values():
+            if not isinstance(cell, str) or "\0" in cell:
+                raise ValueError(f"JSON 第 {n} 筆需全部是字串且不含空字元。")
+            cell.encode("utf8")  # reject lone surrogates before sending text to Tk
+    return headers, rows
+
+
 def read_sheet(path):
     """Parse a small UTF-8 snapshot. Opening a file does not publish any events."""
     path = Path(path).resolve(strict=True)
     if not path.is_file():
-        raise ValueError("請選擇一般 CSV 檔案。")
+        raise ValueError("請選擇 CSV、TSV 或 JSON 清單檔案。")
     with path.open("rb") as f:
         blob = f.read(MAX_BYTES + 1)
     if len(blob) > MAX_BYTES:
@@ -58,30 +105,56 @@ def read_sheet(path):
     try:
         text = blob.decode("utf-8-sig")
     except UnicodeError as exc:
-        raise ValueError("請另存為 UTF-8 CSV 再開啟。") from exc
+        raise ValueError("請另存為 UTF-8 再開啟。") from exc
     if "\0" in text:
-        raise ValueError("CSV 含有無法顯示的空字元。")
-    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+        raise ValueError("清單含有無法顯示的空字元。")
+    suffix = path.suffix.lower()
+    digest = hashlib.sha256(blob).hexdigest()
+    small = len(blob) <= SCENE_BYTES and suffix in (".csv", ".tsv", ".json")
+    if suffix == ".json":
+        headers, rows = _json_rows(text)
+        return Sheet(path, headers, rows, digest, small)
+    reader = csv.reader(
+        io.StringIO(text, newline=""), delimiter="\t" if suffix == ".tsv" else ",", strict=True
+    )
     rows = []
     try:
-        headers = tuple(next(reader, []))
-        if not 2 <= len(headers) <= 48 or any(
-            not h.strip() or len(h.encode()) > 512 for h in headers
-        ):
-            raise ValueError("表頭需有 2 至 48 欄，每欄具名且不超過 512 位元組。")
-        if len(set(headers)) != len(headers):
-            raise ValueError("表頭有重複欄名，請先確認。")
+        headers = _headers(next(reader, []))
         for row in reader:
             if not row:
+                small = False  # observer requires identical physical row numbering
                 continue
             if len(row) != len(headers):
                 raise ValueError(f"第 {reader.line_num} 行的欄數與表頭不同。")
-            if len(rows) >= MAX_ROWS or (len(rows) + 1) * len(headers) > MAX_CELLS:
-                raise ValueError("這個視窗一次最多 2,500 筆、60,000 個資料格。")
+            _check_count(len(rows) + 1, len(headers))
             rows.append(dict(zip(headers, row)))
     except csv.Error as exc:
-        raise ValueError(f"無法讀取 CSV，請檢查第 {reader.line_num} 行附近。") from exc
-    return Sheet(path, headers, rows, hashlib.sha256(blob).hexdigest())
+        raise ValueError(f"無法讀取清單，請檢查第 {reader.line_num} 行附近。") from exc
+    return Sheet(path, headers, rows, digest, small)
+
+
+def _scene_labels(labels):
+    seen = set()
+    for label in labels:
+        if not 0 < len(label) <= 128 or label.strip() != label or not label.isprintable():
+            return False
+        normalized = unicodedata.normalize("NFKC", label).casefold()
+        if normalized in seen:
+            return False
+        seen.add(normalized)
+    return True
+
+
+def _can_publish(sheet, column, field):
+    return (
+        sheet.scene_size_ok
+        and 0 < len(sheet.rows) <= SCENE_ROWS
+        and column in sheet.headers
+        and field in sheet.headers
+        and column != field
+        and _scene_labels(sheet.headers)
+        and _scene_labels(row[column] for row in sheet.rows)
+    )
 
 
 def _scope(sheet, column):
@@ -203,12 +276,28 @@ def _short(s, size):
 
 def pane(view):
     """Add a self-contained desktop tab. No timers or file watchers."""
-    from tkinter import filedialog, ttk
+    from tkinter import BooleanVar, TclError, filedialog, ttk
+
+    from .active_cell import clear, publish
 
     tab = view.tab("工作存檔")
-    view.label(tab, "CSV 工作存檔獨立於上方記憶庫。只儲存選取列與其變更，原檔維持原樣。")
+    view.label(tab, "手動存檔獨立於上方記憶庫。只儲存選取列與其變更，原檔維持原樣。")
+    owner = uuid.uuid4().hex
+    data = data_home() / "standalone" / "memory3"
+    enabled = BooleanVar(master=tab, value=True)
+    sharing = view.line(tab)
+    toggle = ttk.Checkbutton(sharing, text="本機 Hermes 使用選取", variable=enabled)
+    toggle.pack(side="left", padx=3)
+    ttk.Label(
+        sharing,
+        wraplength=555,
+        text="單選保留座標 2 分鐘，可切換視窗。Hermes 需先完整讀取同一檔案及版本。"
+        "超出 192 KiB、128 筆或識別欄不唯一時無效，仍可手動存檔。",
+    ).pack(side="left", padx=6)
     first = view.line(tab)
-    file_label = ttk.Label(first, text="UTF-8 CSV　最多 2 MiB、2,500 筆", width=25)
+    file_label = ttk.Label(
+        first, text="UTF-8　最多 2 MiB、2,500 筆。JSON 需為欄名順序一致的全字串物件陣列。", width=25
+    )
     file_label.pack(side="right", fill="x", expand=True, padx=6)
     second = view.line(tab)
     view.label(second, "固定編號欄", False)
@@ -238,11 +327,72 @@ def pane(view):
     details = view.box(tab, 5)
     view.write(
         details,
-        "先開啟清單，選擇每一筆都有的固定編號，再選一列或多列存檔。\n下次開啟同一路徑和編號欄，按「還原並核對」。需要交給 Hermes 時，請核對下方文字再複製。",
+        "選固定編號欄與核對欄，再單選一列。複選、取消、離開分頁、最小化或關閉會清除本視窗座標。\n"
+        "手動存檔可複選。下次開啟同一路徑和編號欄，按「還原並核對」。也可核對下方文字後再複製。",
     )
     sheet = None
+    pending = None
+
+    def forget(event=None):
+        nonlocal pending
+        if pending is not None:
+            tab.after_cancel(pending)
+            pending = None
+        clear(data, owner)
+
+    def send():
+        nonlocal pending
+        pending = None
+        if not enabled.get() or not sheet or not tab.winfo_ismapped():
+            return
+        indices = grid.selection()
+        if len(indices) != 1:
+            return
+        k, v = key.get(), field.get()
+        if not _can_publish(sheet, k, v):
+            view.status.set("本次選取無法提供給 Hermes，仍可使用手動存檔。")
+            return
+        try:
+            publish(
+                data,
+                sheet.path,
+                sheet.digest,
+                int(indices[0]),
+                sheet.headers.index(k),
+                sheet.headers.index(v),
+                owner=owner,
+            )
+        except (OSError, ValueError):
+            view.status.set("無法提供本機選取座標，仍可使用手動存檔。")
+
+    def sync(event=None):
+        # Collapse the selection events generated by a single redraw. Never
+        # refresh a lease on a timer, focus change or when reopening a tab.
+        nonlocal pending
+        forget()
+        if enabled.get() and sheet and len(grid.selection()) == 1:
+            pending = tab.after_idle(send)
+
+    def unmap(event):
+        if event.widget is view.root:
+            forget()
+
+    def close(event):
+        if event.widget is tab:
+            forget()
+            try:
+                view.root.unbind("<Unmap>", root_unmap)
+            except TclError:
+                pass
+
+    root_unmap = view.root.bind("<Unmap>", unmap, add="+")
+    tab.bind("<Unmap>", forget, add="+")
+    tab.bind("<Destroy>", close, add="+")
+    grid.bind("<<TreeviewSelect>>", sync, add="+")
+    toggle.configure(command=sync)
 
     def draw(picks=()):
+        forget()
         grid.delete(*grid.get_children())
         if not sheet:
             return
@@ -266,7 +416,7 @@ def pane(view):
     def changed(event):
         if not sheet:
             return
-        indices = grid.selection() if event.widget is field else ()
+        indices = grid.selection()
         draw()
         if indices:
             grid.selection_set(indices)
@@ -304,17 +454,24 @@ def pane(view):
         view.write(details, "請核對識別欄與核對欄位。還原會重新讀檔，沿用上次主動保存的選取。")
 
     def choose():
+        forget()
         filename = filedialog.askopenfilename(
             parent=view.root,
             title="開啟 UTF-8 清單",
-            filetypes=[("CSV", "*.csv"), ("所有檔案", "*")],
+            filetypes=[
+                ("工作清單", ("*.csv", "*.tsv", "*.json")),
+                ("CSV", "*.csv"),
+                ("TSV", "*.tsv"),
+                ("JSON", "*.json"),
+                ("所有檔案", "*"),
+            ],
         )
         if filename:
             submit(lambda: read_sheet(filename), opened)
 
     def act(save):
         if not sheet:
-            view.status.set("請先開啟 CSV 清單。")
+            view.status.set("請先開啟工作清單。")
             return
         snapshot = sheet
         k, v = key.get(), field.get()
@@ -344,7 +501,7 @@ def pane(view):
         view.root.clipboard_append(text)
         view.status.set("下方文字已複製，尚未送出。")
 
-    view.button(first, "開啟 CSV", choose)
+    view.button(first, "開啟 CSV / TSV / JSON", choose)
     view.button(bar, "保存選取", lambda: act(True))
     view.button(bar, "還原並核對", lambda: act(False))
     view.button(bar, "複製下方交接文字", copy)

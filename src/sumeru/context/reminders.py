@@ -145,6 +145,11 @@ def recall(c, root, event):
         text = json.loads(row["body"])["text"]
         if HEADER.match(text) or code not in {x.casefold() for x in IDENT.findall(text)}:
             return
+        if text == q:
+            from .work import borrowed
+
+            if borrowed(c, row, "reminder"):
+                continue
         if requested_reminder(text) and not re.search(
             r"[?？]|是否|能不能|有沒有|還記得|可不可以", text
         ):

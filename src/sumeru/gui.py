@@ -32,7 +32,7 @@ class View:
         self.path = path
         self.busy = False
         self.events = queue.Queue()
-        root.title("須彌芥 4.7　｜　獨立外部記憶")
+        root.title("須彌芥 5.0　｜　獨立外部記憶")
         root.geometry(
             f"{min(1100, root.winfo_screenwidth() - 30)}x{min(860, root.winfo_screenheight() - 85)}"
         )
@@ -68,7 +68,7 @@ class View:
         self.status = tk.StringVar(value="可直接搜尋，也可在「新增記憶」保存原話或檔案。")
         tk.Label(
             root,
-            text="  須彌芥   /   4.7     獨立外部記憶",
+            text="  須彌芥   /   5.0     獨立外部記憶",
             anchor="w",
             bg="#163f3c",
             fg="#f4fcf9",
@@ -242,7 +242,7 @@ class View:
         self.out = self.box(note, 22)
         self.label(
             manage,
-            "各項操作只作用於 4.7 獨立記憶庫。同步會從須彌芥舊文件庫複製新資料，保留舊版本。",
+            "各項操作只作用於 5.0 獨立記憶庫。同步會從須彌芥舊文件庫複製新資料，保留舊版本。",
         )
         line = self.line(manage)
         for name, cmd in [
@@ -261,7 +261,10 @@ class View:
         self.entry(line, "包含詞彙", "term", 15, True)
         self.entry(line, "加上標籤", "rt", 15, True)
         self.button(line, "新增規則", self.rule)
-        self.aout = self.box(manage, 17)
+        line = self.line(manage)
+        self.button(line, "查看分層與整理結果", lambda: self.maintenance(False))
+        self.button(line, "立即整理全部庫", lambda: self.maintenance(True))
+        self.aout = self.box(manage, 15)
         for k in ("np", "hp", "rp"):
             self.vars[k].set("一般")
         for k in ("ns", "hs"):
@@ -733,6 +736,35 @@ class View:
             term=self.v("term"),
             tag=self.v("rt"),
         )
+
+    def maintenance(self, run):
+        if self.busy:
+            self.status.set("前一項操作仍在執行，請稍候。")
+            return
+        self.busy = True
+        self.status.set("正在整理…" if run else "正在讀取分層…")
+        bank = Path(self.path or self.main_file)
+        data = self.main_file.parent
+
+        def worker():
+            try:
+                from .organize import report, watch
+
+                status = watch(data) if run else None
+                output = report(data, bank)
+                if status:
+                    output = {"本次操作": status["狀態"], **output}
+
+                def show(r):
+                    self.write(self.aout, r)
+                    if status:
+                        self.status.set("整理　" + status["狀態"])
+
+                self.events.put((show, output, None))
+            except Exception as e:
+                self.events.put((None, None, str(e)))
+
+        threading.Thread(target=worker, daemon=False).start()
 
     def admin(self, k):
         def cb(r):

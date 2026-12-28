@@ -87,8 +87,49 @@ def register_legacy(ctx):
     ctx.register_hook("transform_tool_result", worksheet)
     ctx.register_hook("post_tool_call", observe_tool)
     ctx.register_hook("post_tool_call", receipts.observe)
-    ctx.register_hook("transform_llm_output", receipts.finish)
-    logging.getLogger(__name__).info("Sumeru 4.7.0 registered sumeru_recall")
+    # Compatibility entry point for hosts without typed hook events.
+    from types import SimpleNamespace
+
+    from . import channels, handoff, scene_link, skill_evidence
+
+    def observe_finished(**kw):
+        record = turn(**kw)
+        if not record:
+            return
+        try:
+            scene_link.finished(record, **kw)
+            if kw.get("tool_name") in ("skills_list", "skill_view") and not handoff.paused():
+                skill_evidence.finished(record, **kw)
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Receipt unavailable %s", type(exc).__name__)
+
+    def finish_legacy(**kw):
+        result = receipts.finish(**kw)
+        record = turn(**kw)
+        if (
+            record
+            and kw.get("turn_id")
+            and "response_text" in kw
+            and not record.get("omit")
+            and not handoff.paused()
+        ):
+            channels.deliver(SimpleNamespace(**kw), result, record)
+        return result
+
+    def end_legacy(**kw):
+        if kw.get("failed") is True or kw.get("interrupted") is True:
+            handoff.abandon(kw.get("session_id"), kw.get("turn_id"))
+
+    ctx.register_hook("on_session_end", end_legacy)
+    ctx.register_hook("post_tool_call", observe_finished)
+    ctx.register_hook(
+        "pre_api_request", lambda **kw: skill_evidence._event(SimpleNamespace(**kw), False)
+    )
+    ctx.register_hook(
+        "post_api_request", lambda **kw: skill_evidence._event(SimpleNamespace(**kw), True)
+    )
+    ctx.register_hook("transform_llm_output", finish_legacy)
+    logging.getLogger(__name__).info("Sumeru 5.0.0 registered sumeru_recall")
     ctx.register_hook("post_compaction", lambda **kw: compact(receipts, **kw))
     ctx.register_hook("subagent_start", spawn_child)
     ctx.register_hook("subagent_stop", child)

@@ -75,10 +75,19 @@ def readback(record, current_file):
 
     path, target, before, key = record["original_sheet"]
     try:
-        raw = current_file(path).removeprefix("\ufeff")
-        if len(raw) > 32002:
-            raise ValueError("changed scope")
-        after, _, _ = capture(lambda: _table(raw, Path(path).suffix.lower()), key)
+        if record.get("scene"):
+            from .scene import projection
+
+            after, _, _ = capture(lambda: projection(record["scene"]), key)
+            if before[target] not in (sha("null"), sha('""')):
+                if before == after:
+                    return "source_unchanged", "讀回所選表格，各欄未變。"
+                return "source_other", "已填過的表格有變化，未核實內容與更動者。"
+        else:
+            raw = current_file(path).removeprefix("\ufeff")
+            if len(raw) > 32002:
+                raise ValueError("changed scope")
+            after, _, _ = capture(lambda: _table(raw, Path(path).suffix.lower()), key)
         if before == after:
             return "source_unchanged", "原表讀回與先前各欄相同，未見填入。"
         if set(before) == set(after) and all(before[k] == after[k] for k in before if k != target):
@@ -89,7 +98,7 @@ def readback(record, current_file):
         return "unverified", "無法讀回同一份原表，未核實。"
 
 
-def sheet(record, session, tid, result, path, current_file):
+def sheet(record, session, tid, result, path, current_file, native_args=None):
     if (
         not record.get("can_select")
         or record.get("omit")
@@ -101,7 +110,7 @@ def sheet(record, session, tid, result, path, current_file):
         or (record.get("scope") or {}).get("project") not in ("", None, "一般")
         or not path
         or not isinstance(path, str)
-        or path not in record["q"]
+        or (record.get("platform") not in ("desktop", "tui") and path not in record["q"])
     ):
         return
     try:
@@ -114,6 +123,14 @@ def sheet(record, session, tid, result, path, current_file):
             return
         p = Path(path)
         if p.anchor.startswith("\\\\") or p.suffix.lower() not in (".csv", ".json", ".tsv"):
+            return
+        if record.get("platform") in ("desktop", "tui"):
+            from . import scene_link
+
+            text = scene_link.view(record, session, tid, path, result, run, native_args)
+            if text:
+                payload["須彌芥原話"] = text
+                return dump(payload)
             return
         raw = current_file(path).replace("\r\n", "\n").removesuffix("\n")
         if len(raw) > 32000:
@@ -141,7 +158,8 @@ def sheet(record, session, tid, result, path, current_file):
         request = dict(
             session=session,
             turn=tid,
-            text=record["q"],
+            # A verified file location is not a second work object.
+            text=record["q"].replace(path, " "),
             fields=fields,
             work_point=list(pos),
             focus=dict(object_id=obj, field=field, workspace=sha(path), version=sha(raw)),

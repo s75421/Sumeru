@@ -28,7 +28,7 @@ version = {attr = "sumeru._version.__version__"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["sumeru", "sumeru.*"]
+include = ["sumeru", "sumeru.*", "sumeru5"]
 namespaces = false
 
 [tool.setuptools.package-data]

@@ -1,8 +1,40 @@
 # 選用的 Hermes 介面
 
-> **Hermes · LCM · Chronicle · JSON**　[相容性與選用修補](../../docs/hermes-compatibility.md) · [兼容性及可选补丁](../../docs/hermes-compatibility.zh-Hans.md) · [Compatibility and optional fixes](../../docs/hermes-compatibility.en.md)
+> **4.7 · Hermes · LCM · Chronicle · JSON**　[相容性與選用修補](../../docs/hermes-compatibility.md) · [兼容性及可选补丁](../../docs/hermes-compatibility.zh-Hans.md) · [Compatibility and optional fixes](../../docs/hermes-compatibility.en.md)
 
 這個資料夾隨原始碼提供。安裝核心套件不會註冊外掛，也不會接管 Hermes 的記憶設定。
+
+## 5.0.0 · 選用工作歷程 / 可选工作记录 / Optional journal
+
+[繁體中文](../../docs/5.0.md) · [简体中文](../../docs/5.0.zh-Hans.md) · [English](../../docs/5.0.en.md)
+
+**先備份資料。** 已接入舊版時，先解除舊版接入，再用新版選擇正確的 Hermes 設定檔，重啟已開啟的 Hermes。只接入一個版本。保留舊安裝及資料以便切回。上方 4.7 修補包只供舊版使用。
+
+- **繁體中文**　新的工作歷程預設關閉。使用外掛的 Python 及同一個 `SUMERU_HOME`。先查狀態，決定要保留新對話原文才啟用。停用會保留既有紀錄，原本的被動記憶與 Hermes 歷史各自管理。
+- **简体中文**　新的工作记录默认关闭。使用插件的 Python 和同一个 `SUMERU_HOME`。先查状态，决定保留新对话原文后再启用。停用会保留已有记录，原来的被动记忆和 Hermes 历史各自管理。升级前备份，只接入一个版本。请勿套用旧版补丁。
+- **English**　Back up first, disconnect the old version, connect one version to the intended profile and restart Hermes. Keep 4.7 patches off 5.0. The new journal starts disabled. Check status with the plugin’s Python and `SUMERU_HOME`. Enable only if you wish to retain new conversation text. Disabling keeps existing records. Earlier passive memory and Hermes history have their own controls.
+
+| 操作 / Action | 命令 / Command |
+|---|---|
+| 查狀態 / Status | `python -m sumeru5.hermes --status` |
+| 啟用 / Enable | `python -m sumeru5.hermes --enable` |
+| 停用 / Disable | `python -m sumeru5.hermes --disable` |
+
+在同一個本機 Desktop 或 TUI 測試對話，先說「FX-783 的抽驗合格三件」。下一輪使用 `sumeru_recall`，依序查找及核對。第二個範例的 `ID` 請替換成第一個結果的完整 `sid`，保留引號。這是工具的輸入範例，請勿當作對話指令送出。
+
+Try a fictional note in a local Desktop or TUI test chat. In the next turn, call `sumeru_recall` with the first example. Replace `ID` in the second example with the full `sid` from that result. Keep it as a string.
+
+```json
+{"evidence":"recall","query":"FX-783"}
+```
+
+```json
+{"evidence":"trace","evidence_id":"ID"}
+```
+
+改用 `episode` 看同輪事件，`tables` 取出原文中的表格。查詢只看到本輪開始前的資料。`unavailable` 表示這次無法完成查證。請檢查資料目錄、是否已啟用、是否暫停及工作區，並另開一輪測試。工具的成功狀態無法單獨證明成品已驗收。
+
+Use `episode` for same-turn events or `tables` for tables in a saved record. Queries only see data available before this turn. An `unavailable` result leaves the question open. Check data location, enablement, pause state and workspace, then try a new turn. A successful tool status alone cannot confirm the deliverable.
 
 ## Windows 4.7.0
 
