@@ -4,7 +4,7 @@ import json
 import re
 from pathlib import Path
 
-from . import manifest
+from . import manifest, watch
 from .client import DATA, LOG, dump, run, sha
 from .hooks import timeline, turn
 
@@ -109,12 +109,23 @@ def verify_turn(record, session, tid):
         return
     if "verified" in record:
         return record["verified"]
+    if record.get("watch"):
+        record["verified"] = watch.conclude(record)
+        return record["verified"]
     if manifest.binding(record):
         try:
             record["verified"] = manifest.conclude(record, session, tid)
         except Exception as exc:
             LOG.warning("Sumeru cannot read delivery %s", type(exc).__name__)
             record["verified"] = "須彌芥獨立驗收　無法確認，讀回成品時發生錯誤。"
+        return record["verified"]
+    if record.get("original_sheet"):
+        from .selection import readback
+
+        state, reason = readback(record, current_file)
+        record["work_status"] = state
+        record["objective"] = dict(state=state, reason=reason)
+        record["verified"] = watch.LABEL + "[" + state + "] " + reason
         return record["verified"]
     info = record.get("context") or {}
     if info.get("memory_check") and not record.get("delivery"):
@@ -145,6 +156,10 @@ def verify_turn(record, session, tid):
         return message
     v = record.get("delivery")
     if not v:
+        note = watch.conclude(record)
+        if note:
+            record["verified"] = note
+            return note
         if not record.get("context") and not re.search(
             r"」(?:逐字|原樣|一字不改地)(?:寫入|存成|存到)", record["q"]
         ):
@@ -220,7 +235,12 @@ def observe_tool(
     ):
         return
     ctx = turn(session_id, turn_id=turn_id)
-    if not ctx or ctx.get("omit"):
+    if not ctx:
+        return
+    ctx["tool_seen"] = True
+    if ctx.get("watch"):
+        ctx["watch"].observe(tool_call_id, tool_name, kw.get("args") or {}, status, result)
+    if ctx.get("omit"):
         return
     try:
         obj = (

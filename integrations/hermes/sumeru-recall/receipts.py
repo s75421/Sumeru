@@ -271,12 +271,21 @@ class Receipts:
                         ),
                     )
                 )
-                if checked.get("note") and not rows and not rec.get("delivery"):
+                if (
+                    checked.get("note")
+                    and not rows
+                    and not rec.get("delivery")
+                    and not rec.get("watch")
+                ):
                     return response_text + "\n\n" + checked["note"]
             except Exception as exc:
                 LOG.warning("Sumeru response check unavailable %s", type(exc).__name__)
         objective = verify_turn(rec, session_id, turn_id)
-        if rec and rec.get("decision", {}).get("contract") and objective:
+        if (
+            rec
+            and (rec.get("decision", {}).get("contract") or rec.get("work_status"))
+            and objective
+        ):
             return objective + "\n\n模型原答（以實檔驗收為準）\n" + response_text
         base = response_text
         if not rows and objective:

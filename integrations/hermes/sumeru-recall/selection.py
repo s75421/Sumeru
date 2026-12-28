@@ -9,7 +9,7 @@ from pathlib import Path
 from .client import dump, run, sha
 
 
-def locate(raw, suffix):
+def _table(raw, suffix):
     if suffix == ".json":
 
         def unique(pairs):
@@ -49,14 +49,44 @@ def locate(raw, suffix):
         return
     if len({k.casefold() for k in keys}) != len(rows):
         return
+    return [dict(zip(columns, row, strict=True)) for row in rows]
+
+
+def locate(raw, suffix):
+    table = _table(raw, suffix)
+    if table:
+        return _blank(table)
+
+
+def _blank(table):
     blanks = [
-        (r[0], name)
-        for r in rows
-        for name, value in zip(columns, r, strict=True)
+        (row[next(iter(row))], name)
+        for row in table
+        for name, value in row.items()
         if value is None or value == ""
     ]
     if len(blanks) == 1:
         return blanks[0]
+
+
+def readback(record, current_file):
+    """Compare the originally requested local projection, even on zero writes."""
+    from .watch import capture
+
+    path, target, before, key = record["original_sheet"]
+    try:
+        raw = current_file(path).removeprefix("\ufeff")
+        if len(raw) > 32002:
+            raise ValueError("changed scope")
+        after, _, _ = capture(lambda: _table(raw, Path(path).suffix.lower()), key)
+        if before == after:
+            return "source_unchanged", "原表讀回與先前各欄相同，未見填入。"
+        if set(before) == set(after) and all(before[k] == after[k] for k in before if k != target):
+            if after[target] not in (sha("null"), sha('""')):
+                return "source_filled", "原表的空格已填，其他欄值相同。內容與更動者未核實。"
+        return "source_other", "原表另有變動，無法只核對原空格。"
+    except (ValueError, KeyError, IndexError, TypeError, OSError, csv.Error, RecursionError):
+        return "unverified", "無法讀回同一份原表，未核實。"
 
 
 def sheet(record, session, tid, result, path, current_file):
@@ -66,6 +96,8 @@ def sheet(record, session, tid, result, path, current_file):
         or record.get("context")
         or record.get("decision")
         or record.get("selection")
+        or record.get("original_sheet")
+        or record.get("watch")
         or (record.get("scope") or {}).get("project") not in ("", None, "一般")
         or not path
         or not isinstance(path, str)
@@ -94,14 +126,24 @@ def sheet(record, session, tid, result, path, current_file):
             != [f"{n}|{line}" for n, line in enumerate(lines, 1)]
         ):
             return
-        pos = locate(raw.removeprefix("\ufeff"), p.suffix.lower())
+        from .watch import capture
+
+        table = _table(raw.removeprefix("\ufeff"), p.suffix.lower())
+        pos = _blank(table) if table else None
         if not pos:
             return
         obj, field = pos
+        try:
+            before, fields, key = capture(lambda: table, None)
+            record["original_sheet"] = path, pos, before, key
+        except ValueError:
+            fields = []
         request = dict(
             session=session,
             turn=tid,
             text=record["q"],
+            fields=fields,
+            work_point=list(pos),
             focus=dict(object_id=obj, field=field, workspace=sha(path), version=sha(raw)),
         )
         response = run(dict(owner=record["owner"], work_view=request))

@@ -6,6 +6,7 @@ import threading
 import time
 
 from .client import DATA, LOG, dump, run, sha
+from .watch import PARAMS, Watch
 
 LOCK = threading.RLock()
 TURNS = collections.OrderedDict()
@@ -30,8 +31,8 @@ def set_work_focus(session_id, focus, *, retain=True, sender_id="", platform="cl
         or any(not isinstance(v, str) or not v.strip() or len(v) > 128 for v in focus.values())
     ):
         return False
-    bound = owner(platform, sender_id, session_id) if sender_id else None
-    if not bound and platform not in ("cli", "desktop", "tui"):
+    bound = owner(platform, sender_id, session_id)
+    if not sender_id and platform not in ("cli", "desktop", "tui"):
         return False
     key = session_id, bound
     with LOCK:
@@ -48,6 +49,45 @@ def set_work_focus(session_id, focus, *, retain=True, sender_id="", platform="cl
         PENDING[key] = (time.monotonic(), bound, dict(focus or {}), retain)
         PENDING.move_to_end(key)
     return True
+
+
+def watch_work(
+    session_id,
+    *,
+    snapshot,
+    tool,
+    focus=None,
+    key=None,
+    params=PARAMS,
+    sender_id="",
+    platform="cli",
+    retain=True,
+):
+    """Register one host-owned projection. No model text can install a callback.
+
+    Supply a local reader bound to the same artifact and base revision throughout
+    this turn. It must raise if the host switches document or underlying schema.
+    """
+    if (
+        not callable(snapshot)
+        or not isinstance(tool, str)
+        or not tool.strip()
+        or len(tool) > 128
+        or not isinstance(params, (list, tuple))
+        or len(params) != 3
+        or not all(isinstance(k, str) and k.strip() for k in params)
+        or len(set(params)) != 3
+    ):
+        return False
+    bound = owner(platform, sender_id, session_id)
+    with LOCK:
+        if not set_work_focus(
+            session_id, focus, retain=retain, sender_id=sender_id, platform=platform
+        ):
+            return False
+        slot = session_id, bound
+        PENDING[slot] = (*PENDING[slot], Watch(snapshot, tool, key, tuple(params)))
+        return True
 
 
 def owner(platform, sender_id, session_id):
@@ -280,17 +320,15 @@ def pre(
             return
         TURNS[(session_id, turn_id)] = record
         pending = PENDING.pop((session_id, user), None)
-        if pending is None and platform in ("cli", "desktop", "tui"):
-            pending = PENDING.pop((session_id, None), None)
     focus = {}
     retain = kw.get("retain", True) is True
     if pending:
-        ts, bound, selected, keep = pending
+        ts, bound, selected, keep, *watch = pending
         retain = retain and keep
-        if time.monotonic() - ts <= 120 and (
-            bound == user or (not bound and platform in ("cli", "desktop", "tui"))
-        ):
+        if time.monotonic() - ts <= 120 and (bound == user):
             focus = selected
+            if watch and not (DATA / "passive-paused").exists():
+                record["watch"] = watch[0]
     if (DATA / "passive-paused").exists():
         return
     try:
@@ -302,6 +340,18 @@ def pre(
             or sum(len(str(x.get("content") or "")) for x in messages[-16:] if isinstance(x, dict))
             > 5000
         )
+        hints = {}
+        brief = ""
+        if "watch" in record and not (DATA / "context-paused").exists():
+            hints = record["watch"].begin(user_message, focus)
+            brief = record["watch"].brief()
+            if not hints:
+                focus = {}
+
+        def present(text=""):
+            note = "\n".join(x for x in (text, brief) if x)
+            return {"context": note} if note else None
+
         res = run(
             dict(
                 owner=user,
@@ -315,6 +365,7 @@ def pre(
                     turn=turn_id,
                     text=user_message,
                     focus=focus,
+                    **hints,
                     retain=retain,
                     prior=prior if time.monotonic() - stamp < 1800 else {},
                 ),
@@ -335,10 +386,7 @@ def pre(
         decision = res.get("decision")
         if decision is not None:
             record["decision"] = decision
-            text = decision.get("context")
-            if text:
-                return {"context": text}
-            return
+            return present(decision.get("context"))
         extra = res.get("resume") or {}
         if extra:
             record["resume"] = extra
@@ -346,10 +394,11 @@ def pre(
             if base and not base.get("memory_check"):
                 record["context"] = base
                 extra = {"本次規格": base.get("minimal", base["context"]), **extra}
-            return {"context": dump(extra)}
+            return present(dump(extra))
         if res.get("context_evidence"):
             packet = res["context_evidence"]
             record["context"] = packet
-            return {"context": dump(packet.get("minimal", packet["context"]))}
+            return present(dump(packet.get("minimal", packet["context"])))
+        return present()
     except Exception as exc:
         LOG.warning("Sumeru capture incomplete %s", type(exc).__name__)

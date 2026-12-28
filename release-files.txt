@@ -18,6 +18,7 @@ docs/4.3.md
 docs/4.4.md
 docs/4.5.md
 docs/4.6.md
+docs/4.7.md
 docs/architecture.md
 docs/experience.md
 docs/four.md
@@ -26,6 +27,7 @@ docs/quickstart.md
 docs/release.md
 docs/transfer.md
 docs/usage.md
+docs/work-probes.md
 docs/workcontext.md
 docs/workpane.md
 docs/workspace.md
@@ -40,6 +42,7 @@ integrations/hermes/sumeru-recall/plugin.yaml
 integrations/hermes/sumeru-recall/receipts.py
 integrations/hermes/sumeru-recall/sdk.py
 integrations/hermes/sumeru-recall/selection.py
+integrations/hermes/sumeru-recall/watch.py
 pyproject.toml
 release-files.txt
 src/sumeru/__init__.py
@@ -98,6 +101,7 @@ src/sumeru/library/pane.py
 src/sumeru/library/tree.py
 src/sumeru/lineage.py
 src/sumeru/operations.py
+src/sumeru/probes.py
 src/sumeru/procedures/__init__.py
 src/sumeru/procedures/concepts.py
 src/sumeru/procedures/proof.py
@@ -135,6 +139,7 @@ tests/test_attributes.py
 tests/test_connect.py
 tests/test_continuity.py
 tests/test_decision.py
+tests/test_evidence47.py
 tests/test_experience.py
 tests/test_four.py
 tests/test_hermes.py
@@ -142,9 +147,11 @@ tests/test_lineage.py
 tests/test_memory.py
 tests/test_migration.py
 tests/test_preflight.py
+tests/test_probes.py
 tests/test_release.py
 tests/test_replay.py
 tests/test_spoken.py
+tests/test_watch.py
 tests/test_work45.py
 tests/test_work46.py
 tests/test_workcontext.py

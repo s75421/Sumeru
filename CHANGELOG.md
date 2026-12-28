@@ -1,5 +1,13 @@
 # 版本紀錄
 
+## 4.7.0
+
+- Use the working table and its own column names to locate a quote. Keep the original sentence intact and separate historical context from the current action.
+- Compare the original single-blank sheet with a fresh local read. Support turn-scoped snapshots from an integrated editor. Preserve the original model reply alongside a separate result.
+- Add portable work probes for alternate values, withdrawal, existing values and unrelated changes. Let the host bind a known address without giving the model a reference number to copy.
+- Match pending observations to the originating platform and sender. Supply the same identity as the incoming turn when calling set_work_focus or watch_work.
+- See [results, limitations and regressions](docs/4.7.md). Ordinary installation does not attach a reader to every editor.
+
 ## 4.6.0
 
 - Use an item ID and shared text or a corroborated selection to retrieve original, attributed user statements. Existing project and manifest flows remain available.

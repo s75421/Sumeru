@@ -2,6 +2,38 @@
 
 這個資料夾隨原始碼提供。安裝核心套件不會註冊外掛，也不會接管 Hermes 的記憶設定。
 
+## Windows 4.7.0
+
+**表格與路徑範圍 · 表格与路径范围 · Files and IDs**
+
+- 使用自己信任的本機工作路徑。一般原表須完整讀到，內容最多 32,000 字元。首欄是唯一的 ASCII 識別碼，例如 FX-783。格式為 1 到 12 個英文字母、連字號或底線、一位數字，後面可再接 0 到 20 個英數字、連字號或底線。大小寫不同的同一編號也算重複。
+- 重读的是同一路径。链接、映射的网络盘、文件被替换或其他人同时修改都会影响判断。请使用可信的本机工作路径。两次读到的数据无法还原中间所有操作或证明操作者身份。
+- Use trusted local paths. Automatic sheet readback requires a complete read of at most 32,000 characters with unique case-insensitive first-column IDs matching ASCII `[A-Za-z]{1,12}[-_][0-9][A-Za-z0-9_-]{0,20}`. A path can point to a different file through links, replacement or a mapped share. The ordinary output checker can also reopen an absolute path returned by a tool. This is a comparison of observations, without file identity or authorship guarantees.
+
+**一般接入。** 下方 4.6 的單一空格原表若符合讀取條件，4.7 會對同一路徑重讀，按首欄比對已觀察到的各格。只處理本輪第一份合格原表，重新排序無妨。只驗原表，另存新檔不算原表已變。讀不到保留未知。工作引文找回原話、沒有對應交付時，也能提醒操作尚未核實。沒有工作引文、沒有表格、沒有應用介面的純對話不一定有這種提醒。
+
+**工作軟體接入。** 由應用在本輪開始前，使用同一進程、同一份已載入的外掛 hooks 模組。以下應用本來就有修改單格的工具及原檔讀取函式。假設編輯器能提供穩定的物件與欄名。
+
+```python
+ok = hooks.watch_work(
+    session_id,
+    platform=platform,
+    sender_id=sender_id,
+    focus={"object_id": item_id, "field": column, "version": base_version, "workspace": workspace},
+    snapshot=read_original_rows,
+    key="編號",
+    tool="edit_cell",
+    params=("item_id", "field", "new_value"),
+)
+```
+
+- Use the exact platform, sender and session that will receive the next turn. A registration lasts 120 seconds and is consumed once. A missing sender is for a local anonymous turn on that same platform. Named clients must now supply sender_id on both registration APIs. Handle a false return as an unavailable registration.
+- The local callback takes no arguments. It returns the same bounded projection as a list of dictionaries, before and after, with a unique string key per row and JSON scalar values. Keep the original artifact and base revision fixed. Raise on an unexpected document switch. Use a fast local reader, never an action or model call. It runs synchronously. Limits include 64 columns, 8,192 cells and 1 MiB of serialized non-key values. The key defaults to the first column.
+- Omit focus for an unselected sheet. The adapter can locate a unique row and field explicitly named by the current request. No unique address means less certainty. Watchers retain cell fingerprints only for this turn. The selected object, field and tool name may appear in model input. Avoid sensitive identifiers. Historical quotes are still subject to retention and provider settings.
+- The final response distinguishes no observed edit with unchanged data, an unchanged result after a call, a single matching change, changes elsewhere and insufficient evidence. Only a submitted value can match a readback. A match does not establish semantic correctness or exclusive authorship. A streamed draft can arrive before the final check and other output hooks can take precedence.
+- 讀回不重試、不寫檔。是否持久保存本輪沿用 retain、暫停收錄及原本的收錄邏輯。暫停被動收錄會一併停用這條觀察。切換前請先備份並解除舊版接入。新位置不會自動搬移資料。
+- [獨立 Python 介面及離線對照](../../docs/work-probes.md) · [4.7 試驗](../../docs/4.7.md)
+
 ## Windows 4.6.0
 
 既有的被動收錄與情境提示開啟時，同一使用者的新原話可依工作物件與重疊欄位文字找回。不需下記憶指令。匿名遠端、不同身分、明示專案或曾有壓縮交接分支時，不會用這條無專案路徑擴大範圍。程式只引用原話，不保證欄名同義、定案、時效或正確操作。自然語言拒存會出錯，處理敏感資料前請暫停收錄。這裡只控制須彌芥。

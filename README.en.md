@@ -4,25 +4,35 @@
 
 **Store the originals outside the model. Bring back a short, traceable excerpt to pick up where you left off.**
 
-[Interactive guide](https://s75421.github.io/Sumeru/#en/0) · [Download 4.6.0](https://github.com/s75421/Sumeru/releases/tag/v4.6.0) · [Tests and release notes](docs/4.6.md) · [Licensing](NOTICE.md)
+[Interactive guide](https://s75421.github.io/Sumeru/#en/0) · [Download 4.7.0](https://github.com/s75421/Sumeru/releases/tag/v4.7.0) · [Tests and release notes](docs/4.7.md) · [Licensing](NOTICE.md)
 
 Sumeru is an independent local memory store. Search records yourself, call the Python API or let Hermes retrieve evidence during a conversation. The SQLite core works offline without a GPU or language model. Keep your database and reconnect your tools when you change models.
 
-> 4.6.0 Windows preview. The desktop and language rules focus on Traditional Chinese. An open-source license has yet to be chosen. The Windows installer is self-signed by the project.
+> 4.7.0 Windows preview. The desktop and language rules focus on Traditional Chinese. An open-source license has yet to be chosen. The Windows installer is self-signed by the project.
 
-[Windows setup](https://github.com/s75421/Sumeru/releases/download/v4.6.0/Sumeru-4.6.0-Setup-x64.exe) · [Watch the guide](https://s75421.github.io/Sumeru/Sumeru-en.mp4) · [Results and limits](docs/4.6.md) · [Report a problem](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
+[Windows setup](https://github.com/s75421/Sumeru/releases/download/v4.7.0/Sumeru-4.7.0-Setup-x64.exe) · [Watch the guide](https://s75421.github.io/Sumeru/Sumeru-en.mp4) · [Results and limits](docs/4.7.md) · [Report a problem](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
 
-## What can I trace in 4.6?
+### Did the file actually change?
+
+You chose a grey dashed fold line for a print job. Later you ask the assistant to fill the gap. Version 4.7 presents historical quotes separately from the current selection, keeping source numbers in the audit trail. The model can still skip the edit.
+
+- **Standard Hermes integration** can flag unverified operations on the work-quote path. For a supported sheet with one empty cell it can reopen the original and report the observed change. Two snapshots cannot attribute the edit to a specific actor or detect edits that were undone in between.
+- **An editor with a readback integration** can report an unchanged document even when the assistant says “saved.” Matching the submitted value still leaves its meaning unverified.
+- **Developer probes** change the approved value in a copy and check that the result follows. Changing a neighbouring item should leave that result intact. These [offline probes](docs/work-probes.md) never replay live operations.
+
+[Integration scope](integrations/hermes/README.md) · [Measurements and failure cases](docs/4.7.md)
+
+## What can I trace in 4.7?
 
 - **Say what you decided.** In a connected Hermes chat, say “Use linen for the FX-783 lining.” In a new chat with the same identity, ask “What goes in the FX-783 lining field?” A shared ID and overlapping text can bring back your original words without a request to remember. Reused IDs, similar names and abbreviations can mislead retrieval.
-- **Start with a blank cell.** Give Hermes the full local path of a small CSV, TSV or JSON table. When Hermes reads it, Sumeru can match the sole blank to a unique ID in column one and the column name after checking the actual file. Sumeru does not fill or approve the value. The [application interface](docs/workcontext.md) also supports explicit object, field and revision coordinates.
+- **Start with a blank cell.** Give Hermes the full local path of a small CSV, TSV or JSON table. When Hermes reads it, Sumeru can match the sole blank to a unique [supported ID](integrations/hermes/README.md) such as FX-783 in column one and the column name after checking the actual file. Sumeru does not fill or approve the value. The [application interface](docs/workcontext.md) also supports explicit object, field and revision coordinates.
 
 > **Before connecting**　Ordinary messages can surface in later chats. The new index does not backfill old messages. Natural-language opt-outs can fail. Pause Sumeru capture before sensitive work. Hermes keeps its own history independently.
 - **A change since selection.** Save a selection in a CSV, edit and sort it, then reopen it. The desktop compares the selected field with the original savepoint and flags changed or missing cells. Your file stays untouched.
 - **A missing requirement.** Apps using [lineage](docs/lineage.md) can report checks on the request, draft and delivered file. A missing receipt means unverified. A confirmed omission gives you a first known gap and a list of possibly affected outputs.
 - **Did an extra sentence help?** [Paired trials](docs/experience.md) track gains and regressions for a matched input along with costs and reviewer version. Your app supplies actual results. Sumeru never launches extra inference, repeats work or trains a model by itself.
 
-[Usage, measurements and limitations](docs/4.6.md) · [Previous 4.5 results](docs/4.5.md)
+[Usage, measurements and limitations](docs/4.7.md) · [Previous 4.6 results](docs/4.6.md)
 
 
 ### Can you find both boxes after a sort?
@@ -45,7 +55,7 @@ The adapter can save new chats and some tool results locally. Retrieved excerpts
 
 **Which sentence matters?** Sumeru removes a correction and adds older alternatives back individually before the model sees the evidence. Select the personal vault and open 驗收回執 → 查看記憶取捨 to inspect event numbers and source excerpts. A change in evidence cannot predict every model error.
 
-**Check the file even after a confident reply.** For supported one-row CSV manifests, the adapter can reopen the file after Hermes writes it and compare source path, byte count and digest. A tool acknowledgement alone cannot earn a pass. See the [three-way evaluation and limits](docs/4.6.md).
+**Check the file even after a confident reply.** For supported one-row CSV manifests, the adapter can reopen the file after Hermes writes it and compare source path, byte count and digest. A tool acknowledgement alone cannot earn a pass. See the [three-way evaluation and limits](docs/4.7.md).
 
 **Before or after a correction?** Try `【晚班排程】P-56 交給小文接。` followed by `【晚班排程】P-56 改成阿信。` Ask `【晚班排程】P-56 到底誰接？` in another chat under the same identity. The short record gives 阿信. Ask `【晚班排程】更改前 P-56 交給誰？` for 小文. A bare 之前 (“previously”) defaults to the latest assignment, which may differ from your intent. General replay still needs a project header across chats. Explicit reminders with object codes use their own index.
 
@@ -79,7 +89,7 @@ Without the cancellation, an obsolete number can look current. An extra sheet wi
 
 ### Windows x64
 
-[Download the Windows x64 installer](https://github.com/s75421/Sumeru/releases/download/v4.6.0/Sumeru-4.6.0-Setup-x64.exe) · [Checksum (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v4.6.0/Sumeru-4.6.0-SHA256.txt)
+[Download the Windows x64 installer](https://github.com/s75421/Sumeru/releases/download/v4.7.0/Sumeru-4.7.0-Setup-x64.exe) · [Checksum (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v4.7.0/Sumeru-4.7.0-SHA256.txt)
 
 Windows 10/11 x64 setup includes Python. The installer and first-run page are trilingual. Other desktop tabs use Traditional Chinese.
 
@@ -96,10 +106,10 @@ Signing certificate SHA-256 (DER)　`BCDD8E53DFAB43E13D34F972C65F65E1143A3137931
 Use an empty test folder and a Python 3.11 or 3.12 virtual environment. SQLite needs FTS5, the trigram tokenizer and JSON support.
 
 - **Desktop or terminal**　Download the wheel and run the commands below in its folder. For the desktop interface, install Tk and run `python -m sumeru gui`.
-- **Hermes or tests**　Extract `Sumeru-4.6.0-source.zip`, enter `Sumeru` and replace the first command with `python -m pip install .`. Building from source may require downloads.
+- **Hermes or tests**　Extract `Sumeru-4.7.0-source.zip`, enter `Sumeru` and replace the first command with `python -m pip install .`. Building from source may require downloads.
 
 ```sh
-python -m pip install ./sumeru_external_memory-4.6.0-py3-none-any.whl
+python -m pip install ./sumeru_external_memory-4.7.0-py3-none-any.whl
 python -m sumeru demo
 ```
 

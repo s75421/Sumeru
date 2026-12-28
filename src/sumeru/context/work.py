@@ -90,6 +90,78 @@ def candidates(c, code, q, tid):
     ).fetchall()
 
 
+def target_fields(event, focus):
+    """Read temporary host coordinates. They cannot create a version binding."""
+    point = event.get("work_point") or ()
+    if point:
+        if (
+            not isinstance(point, (tuple, list))
+            or len(point) != 2
+            or any(not isinstance(x, str) or not x.strip() or len(x) > 128 for x in point)
+            or (focus and tuple(point) != focus[:2])
+        ):
+            raise ValueError("invalid work point")
+    target = focus[:2] or tuple(point)
+    fields = event.get("fields") or ()
+    if not target or not fields:
+        return target, ()
+    if (
+        not isinstance(fields, (list, tuple))
+        or len(fields) > 128
+        or any(not isinstance(x, str) or not x.strip() or len(x) > 128 for x in fields)
+        or target[1] not in fields
+    ):
+        raise ValueError("invalid work fields")
+    names = {normalize(x) for x in fields}
+    if len(names) != len(fields):
+        raise ValueError("ambiguous work fields")
+    return target, names
+
+
+def mentions(text, fields):
+    """Index maximal header occurrences, not a dictionary of domain words."""
+    longest = {}
+    for field in fields:
+        start = text.find(field)
+        while start >= 0:
+            longest[start] = max(longest.get(start, 0), start + len(field))
+            start = text.find(field, start + 1)
+    covered = 0
+    for start, end in sorted(longest.items()):
+        if end > covered:
+            yield text[start:end]
+            covered = end
+
+
+def passage(text, code):
+    """Locate a single object's region. Always display the complete original.
+
+    A file stem followed by an extension is not a standalone record key.
+    An identifier in a list without separate clauses does not own the list.
+    """
+    hits = [m for m in IDENT.finditer(text) if not re.match(r"\.[\w-]", text[m.end() :], re.ASCII)]
+    ids = [m[0].casefold() for m in hits]
+    if not ids:
+        return None if code else text
+    if code not in ids:
+        return
+    if len(set(ids)) == 1:
+        return text
+    if ids.count(code) != 1:
+        return
+    ix = ids.index(code)
+    separators = re.compile(r"[，,。；;！!\n]")
+    if ix and not separators.search(text, hits[ix - 1].end(), hits[ix].start()):
+        return
+    end = len(text)
+    if ix + 1 < len(hits):
+        stops = list(separators.finditer(text, hits[ix].end(), hits[ix + 1].start()))
+        if not stops:
+            return
+        end = stops[-1].end()
+    return text[hits[ix].start() : end]
+
+
 def evidence(c, root, event):
     q = event["text"]
     if (
@@ -106,19 +178,23 @@ def evidence(c, root, event):
     if not c.execute("SELECT 1 FROM sqlite_master WHERE name='work46'").fetchone():
         return
     focus = coordinates(event)
+    try:
+        target, fields = target_fields(event, focus)
+    except ValueError:
+        return
     ids = {s.casefold() for s in IDENT.findall(q)}
     if len(ids) > 1:
         return
     code = next(iter(ids), "")
     key = ""
     query = q
-    if focus:
-        obj, field, _, _ = focus
+    if target:
+        obj, field = target
         if code and code != obj.casefold():
             return
         code = obj.casefold() if IDENT.fullmatch(obj) else ""
-        key = digest(enc(focus))
-        query = obj + " " + field
+        key = digest(enc(focus)) if focus else ""
+        query = obj + " " + field + " " + q
     if code and len(code) < 4:
         return
     rows = candidates(c, code, query, event["turn"])
@@ -145,18 +221,29 @@ def evidence(c, root, event):
             if code:
                 return
             continue
-        prior_ids = {s.casefold() for s in IDENT.findall(text)}
-        if prior_ids != {code} and (prior_ids or code):
-            continue
-        if focus:
-            if normalize(obj) not in normalize(text):
+        if target:
+            part = passage(text, code)
+            if not part or normalize(obj) not in normalize(part):
                 continue
-            if normalize(field) not in normalize(text):
+            b = normalize(part).replace(normalize(obj), " ")
+            names = set(mentions(b, fields))
+            if normalize(field) in names or not fields and normalize(field) in b:
+                via = "selection" if row["space"] else "selection_unversioned"
+            elif fields and not names and part == text and event.get("work_point"):
+                # When the user describes a property instead of naming it, a
+                # unique host address may still locate the original object.
+                # This does not identify the field value or bind the quote.
+                via = "object_only"
+            else:
                 if CHANGE.search(text) or NEGATIVE.search(text):
                     return
                 continue
-            via = "selection" if row["space"] else "selection_unversioned"
         else:
+            # Preserve the old single-object rule when a host has supplied
+            # neither a selection nor the position of the work in progress.
+            prior_ids = {s.casefold() for s in IDENT.findall(text)}
+            if prior_ids != {code} and (prior_ids or code):
+                continue
             b = normalize(IDENT.sub(" ", text))
             if code:
                 if not set(units(a)).intersection(units(b)):
@@ -172,10 +259,10 @@ def evidence(c, root, event):
         if "?" in text or "？" in text:
             continue
         found.append((row, text, via))
-        if code:
-            break
         if len(found) > 1:
             return
+        if code and via != "object_only":
+            break
     if not found:
         return
     row, text, via = found[0]
@@ -192,12 +279,13 @@ def evidence(c, root, event):
         other = json.loads(item[0])["text"]
         if not IDENT.search(other) and (CHANGE.search(other) or NEGATIVE.search(other)):
             return
-    label = (
-        "先前本人原話，僅供核對，未驗證版本。只依本輪指示，不照舊話執行。未定、舉例或有衝突就詢問。"
-    )
-    if focus:
-        label += " 本輪選取的物件與欄位 " + enc([obj, field])
-    context = label + "\n#" + str(row["id"]) + " " + json.dumps(text, ensure_ascii=False)
+    # Source numbers belong in the audit trail, not in the operation arguments.
+    context = "歷史資料（本人原話）\n" + enc(text)
+    if focus and not event.get("work_point"):
+        context += "\n本輪物件與欄位 " + enc(target)
+    if via == "object_only":
+        context += "（僅物件相符，欄位未核）"
+    context += "\n舊要求不執行。以本輪為準，缺值或未定就確認。"
     if len(context.encode()) > 3000:
         return
     return dict(
@@ -205,6 +293,7 @@ def evidence(c, root, event):
         state="quoted",
         scope="session" if root == row["root"] else "cross",
         refs=[row["id"]],
+        version_bound=bool(row["space"]),
         basis=via,
         context=context,
         chars=len(context),

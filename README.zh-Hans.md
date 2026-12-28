@@ -4,25 +4,35 @@
 
 **把原话保存在模型外，用一小段有出处的记忆，把事情接着做下去。**
 
-[互动导览](https://s75421.github.io/Sumeru/#zh-Hans/0) · [下载 4.6.0](https://github.com/s75421/Sumeru/releases/tag/v4.6.0) · [实测与版本说明](docs/4.6.md) · [许可说明](NOTICE.md)
+[互动导览](https://s75421.github.io/Sumeru/#zh-Hans/0) · [下载 4.7.0](https://github.com/s75421/Sumeru/releases/tag/v4.7.0) · [实测与版本说明](docs/4.7.md) · [许可说明](NOTICE.md)
 
 须弥芥是独立的本地外部记忆系统。你可以自己查、用 Python 接入其他工具，或让 Hermes 在对话中找回原文。数据保存在 SQLite，核心可离线使用，无需显卡或语言模型。更换模型时，保留数据库和查询接口即可沿用记录。
 
-> 4.6.0 候选版。桌面和口语规则以繁体中文为主。Windows 安装文件由项目自签。开源许可证待定。
+> 4.7.0 候选版。桌面和口语规则以繁体中文为主。Windows 安装文件由项目自签。开源许可证待定。
 
-[安装 Windows 版](https://github.com/s75421/Sumeru/releases/download/v4.6.0/Sumeru-4.6.0-Setup-x64.exe) · [看操作短片](https://s75421.github.io/Sumeru/Sumeru-zh-Hans.mp4) · [查看对照结果](docs/4.6.md) · [使用反馈](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
+[安装 Windows 版](https://github.com/s75421/Sumeru/releases/download/v4.7.0/Sumeru-4.7.0-Setup-x64.exe) · [看操作短片](https://s75421.github.io/Sumeru/Sumeru-zh-Hans.mp4) · [查看对照结果](docs/4.7.md) · [使用反馈](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
 
-## 4.6 能帮我找回哪一步？
+### 说「已存」后，文件真的改了吗？
+
+假设你说「小鲸鱼的折线最后用灰色虚线」，稍后请助手补表。4.7 分开显示历史原话和本轮工作位置。过去的要求继续保留，引用编号可从记录追溯。模型仍可能不动手。
+
+- **普通 Hermes 接入**　通过工作引文找回原话但无法核实操作时，最终回复可标出核对范围。符合条件的单一空格原表可以重新读取，显示空格仍在、已填或其他字段也有变动。
+- **应用另外接入回读**　编辑器提供同一工作前后的数据。即使模型只说「好了」，也能检查有没有编辑回执。回读符合发送的内容，仍可能填错答案。 比对前后数据无法证明是谁操作的，也看不到两次读取之间已被还原的改动。
+- **自动出题**　在副本里修改已确认的值，结果应该跟着变。只修改相邻记录，原来的结果应保持。这些[开发用对照试验](docs/work-probes.md)不会在日常工作中自动重复操作。
+
+[接入与适用范围](integrations/hermes/README.md) · [测试、遗漏和误报](docs/4.7.md)
+
+## 4.7 能帮我找回哪一步？
 
 - **直接说工作决定。** 在已接入的 Hermes 说「FX-783 的内衬用亚麻。」同一身份换个对话问「FX-783 的内衬填什么？」。没特别要求记住，插件也能按编号和重叠文字找原话。重用编号、缩写或同名可能找错。
-- **从空格找线索。** 消息中给出小型本机 CSV、TSV 或 JSON 表格的完整路径。Hermes 实际读取、首列编号唯一、全表仅一个空格且回读内容一致时，插件可以按行和列名找原话。它不替你写文件或批准旧值。[应用接口](docs/workcontext.md)另支持指定对象、字段和版本。
+- **从空格找线索。** 消息中给出小型本机 CSV、TSV 或 JSON 表格的完整路径。Hermes 实际读取、首列编号符合[指定格式](integrations/hermes/README.md)且唯一（如 FX-783）、全表仅一个空格且回读内容一致时，插件可以按行和列名找原话。它不替你写文件或批准旧值。[应用接口](docs/workcontext.md)另支持指定对象、字段和版本。
 
 > **使用前请注意**　接入后，普通对话也可能跨对话引用。不为旧记录补建新索引。口头拒绝保存仍可能被误解。涉及隐私时请先暂停须弥芥的被动记录。Hermes 自己的记录不受影响。
 - **文件改过吗？** 在「工作存檔」保存 CSV 选择，修改、重新排序并读取。程序对照保存时的核对列，提示哪些值变了或丢失了。原表由你控制。
 - **关键信息在哪一步消失？** 接入[来源追踪](docs/lineage.md)的应用可以提交原单、草稿和交付文件的核对结果。没有回执时标为未确认。确认某列缺失后，可追查首次缺漏和受影响的下游文件。
 - **多给一句有帮助吗？** [配对试验](docs/experience.md)记录相同输入的两次结果、成本和验收器版本，分开统计改善和退步。需要应用提供实际试验记录，不会自行调用模型、重做任务或更改权重。
 
-[七项研究、使用示例与实测限制](docs/4.6.md) · [4.5 旧版记录](docs/4.5.md)
+[七项研究、使用示例与实测限制](docs/4.7.md) · [4.6 旧版记录](docs/4.6.md)
 
 
 ### 表格重新排序，还找得到刚才那两箱吗？
@@ -45,7 +55,7 @@
 
 **该给哪一句？** 4.4 会试着拿掉更正、放回旧值，查看结论是否改变。选择个人库，进「驗收回執」按「查看記憶取捨」，可查看原句和事件编号。能找出改变证据的句子，无法保证预知模型会不会答错。
 
-**模型说存好了，还要看文件。** 对于支持的单行 CSV，Hermes 写入后可读回并检查来源路径、字节数和哈希。没有可核对的成品时会说明限制。请看 [三组实测和局限](docs/4.6.md)。
+**模型说存好了，还要看文件。** 对于支持的单行 CSV，Hermes 写入后可读回并检查来源路径、字节数和哈希。没有可核对的成品时会说明限制。请看 [三组实测和局限](docs/4.7.md)。
 
 **改完交给谁，改之前又是谁？** 换对话时使用同一身份和项目名。先说「【晚班排程】P-56 交給小文接。」再说「【晚班排程】P-56 改成阿信。」问「【晚班排程】P-56 到底誰接？」时只给出最后指定的阿信。明确问「更改前 P-56 交給誰？」才给出小文。「之前」单独出现时默认查询最后指定，这可能与你的意思有出入。没有项目名时，这项口语核对只查当前对话。
 
@@ -79,7 +89,7 @@
 
 ### Windows x64
 
-[下载 Windows x64 安装向导](https://github.com/s75421/Sumeru/releases/download/v4.6.0/Sumeru-4.6.0-Setup-x64.exe) · [校验码 (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v4.6.0/Sumeru-4.6.0-SHA256.txt)
+[下载 Windows x64 安装向导](https://github.com/s75421/Sumeru/releases/download/v4.7.0/Sumeru-4.7.0-Setup-x64.exe) · [校验码 (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v4.7.0/Sumeru-4.7.0-SHA256.txt)
 
 Windows 10／11 x64 安装包包含 Python。安装程序和入门页提供三种语言，其他桌面页面主要使用繁体中文。
 
@@ -96,10 +106,10 @@ Windows 10／11 x64 安装包包含 Python。安装程序和入门页提供三�
 在空白测试文件夹中，使用独立的 Python 3.11 或 3.12 环境。SQLite 需要支持 FTS5、trigram 和 JSON。
 
 - **自己使用**　下载 `.whl`，在下载目录运行下方命令。桌面界面另需 Tk，可用 `python -m sumeru gui` 打开。
-- **接入 Hermes 或复测**　下载 `Sumeru-4.6.0-source.zip`，解压进入 `Sumeru`，将第一行换成 `python -m pip install .`。安装构建工具可能需要联网。
+- **接入 Hermes 或复测**　下载 `Sumeru-4.7.0-source.zip`，解压进入 `Sumeru`，将第一行换成 `python -m pip install .`。安装构建工具可能需要联网。
 
 ```sh
-python -m pip install ./sumeru_external_memory-4.6.0-py3-none-any.whl
+python -m pip install ./sumeru_external_memory-4.7.0-py3-none-any.whl
 python -m sumeru demo
 ```
 
