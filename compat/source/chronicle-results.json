@@ -1,0 +1,25 @@
+{
+  "upstream": "3c6a473556a4ad2a53275bbfcd1823d00c9e08b8",
+  "base": "e54339dfb3737726a23eb8f2eaf7794ca32387426711b4f607407efa36f49393",
+  "patched": "cd71de6760c220480370f29dcc2631ef24c2cd01c697a3364741416db049d960",
+  "link": "b33e089dd50ccad8d4840489a822a31fe466c951802bfff706fcd203e8982e3d",
+  "checks": {
+    "before": true,
+    "no_sumeru": true,
+    "wrong_query": true,
+    "wrong_session": true,
+    "automation": true,
+    "both": true,
+    "single_use": true,
+    "tagged_receipt": true,
+    "old_session": true,
+    "new_session": true,
+    "no_replacement": true,
+    "exception": true,
+    "retrieval_includes_both": true,
+    "real_retrieval": true,
+    "one_prefetch_only": true,
+    "no_network": true
+  },
+  "embedder": "HashingEmbedder"
+}

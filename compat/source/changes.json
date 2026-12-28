@@ -1,0 +1,1100 @@
+{
+  "sumeru": [
+    {
+      "path": "integrations/hermes/sumeru-recall/artifacts.py",
+      "base": "2c5cedd4171aa2150cda3568c443ae39f5ce6893473d883179b39a19c658e155",
+      "patched": "bafb39586781d75e42bbf78a43c813d644c100413915d75b585b3337c4e7770e",
+      "hunks": [
+        {
+          "old_at": 245,
+          "new_at": 245,
+          "remove": [
+            "        obj = (\n",
+            "            json.loads(result)\n",
+            "            if isinstance(result, str) and result.lstrip().startswith(\"{\")\n",
+            "            else result\n",
+            "        )\n"
+          ],
+          "add": [
+            "        obj = result\n",
+            "        if isinstance(result, str) and result.lstrip().startswith(\"{\"):\n",
+            "            try:\n",
+            "                obj = json.loads(result)\n",
+            "            except (ValueError, RecursionError):\n",
+            "                # A truncated payload cannot verify an edit or prove a successful read.\n",
+            "                # Retain a digest in the ledger without declaring the edit successful.\n",
+            "                obj = {\"sumeru_parse\": \"incomplete\"}\n",
+            "                inspect_io(ctx, tool_name, kw.get(\"args\") or {}, obj, \"unknown\", tool_call_id)\n",
+            "                timeline(\n",
+            "                    ctx,\n",
+            "                    session_id,\n",
+            "                    turn_id,\n",
+            "                    \"tool37\",\n",
+            "                    tool=tool_name,\n",
+            "                    args={},\n",
+            "                    raw=obj,\n",
+            "                    status=\"unknown\",\n",
+            "                    call=tool_call_id,\n",
+            "                    sha=sha(result),\n",
+            "                )\n",
+            "                return\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "integrations/hermes/sumeru-recall/channels.py",
+      "base": null,
+      "patched": "0b72a799bc848a3d1272d36ab8388f46c07a4a076fb5c7e1205bff87afbf69bc",
+      "hunks": [
+        {
+          "old_at": 0,
+          "new_at": 0,
+          "remove": [],
+          "add": [
+            "\"\"\"Keep program output separate from evidence and readback results.\"\"\"\n",
+            "\n",
+            "import collections\n",
+            "import json\n",
+            "import os\n",
+            "import time\n",
+            "\n",
+            "from .client import DATA, dump\n",
+            "from .hooks import LOCK, turn\n",
+            "\n",
+            "HUMAN = frozenset((\"desktop\", \"tui\", \"web\", \"webchat\", \"telegram\"))\n",
+            "_audit = collections.OrderedDict()\n",
+            "\n",
+            "\n",
+            "def machine(record):\n",
+            "    return (\n",
+            "        os.environ.get(\"SUMERU_VERBATIM\") == \"1\"\n",
+            "        or str(record.get(\"platform\") or \"\").lower() not in HUMAN\n",
+            "    )\n",
+            "\n",
+            "\n",
+            "def structured(text):\n",
+            "    if not isinstance(text, str):\n",
+            "        return True\n",
+            "    s = text.lstrip(\"\\ufeff \\n\\r\\t\")\n",
+            "    # Keep even a truncated object/array or a fenced data payload intact.\n",
+            "    if not s or s.startswith((\"{\", \"[\", '\"', chr(96) * 3, \"\\x1e\", \"<?xml\")):\n",
+            "        return True\n",
+            "    if s[0] in \"-0123456789ntf\":\n",
+            "        try:\n",
+            "            json.loads(s.split(\"\\n\", 1)[0])\n",
+            "            return True\n",
+            "        except (TypeError, ValueError, RecursionError):\n",
+            "            pass\n",
+            "    return False\n",
+            "\n",
+            "\n",
+            "def previous(session_id, task_id):\n",
+            "    rec = turn(session_id=session_id, task_id=task_id)\n",
+            "    if (\n",
+            "        rec\n",
+            "        and not rec.get(\"omit\")\n",
+            "        and not (DATA / \"passive-paused\").exists()\n",
+            "        and not (DATA / \"context-paused\").exists()\n",
+            "    ):\n",
+            "        with LOCK:\n",
+            "            item = _audit.get((session_id, rec[\"owner\"]))\n",
+            "        if item and item[0] > time.monotonic() and item[1] != rec[\"tid\"]:\n",
+            "            return dump(\n",
+            "                dict(\n",
+            "                    status=\"上一回合的核對紀錄\",\n",
+            "                    turn=item[1],\n",
+            "                    audit=item[2],\n",
+            "                    evidence=[],\n",
+            "                )\n",
+            "            )\n",
+            "    return dump(dict(status=\"沒有可用的前次回條\", evidence=[]))\n",
+            "\n",
+            "\n",
+            "def deliver(event, result, record):\n",
+            "    if not record or (DATA / \"passive-paused\").exists():\n",
+            "        return\n",
+            "    text = event.response_text\n",
+            "    if not record.get(\"omit\"):\n",
+            "        with LOCK:\n",
+            "            key = (event.session_id, record[\"owner\"])\n",
+            "            _audit.pop(key, None)\n",
+            "            if result and text and text in result:\n",
+            "                note = (\n",
+            "                    result.removeprefix(text).strip()\n",
+            "                    if result.startswith(text)\n",
+            "                    else result.removesuffix(text).strip()\n",
+            "                )\n",
+            "                note = note.removesuffix(\"模型原答（以實檔驗收為準）\").strip()\n",
+            "                if (\n",
+            "                    note\n",
+            "                    and len(note) <= 4096\n",
+            "                    and (result.startswith(text) or result.endswith(text))\n",
+            "                ):\n",
+            "                    _audit[key] = (time.monotonic() + 900, event.turn_id, note)\n",
+            "            while len(_audit) > 256:\n",
+            "                _audit.popitem(last=False)\n",
+            "    if not result or machine(record) or structured(text):\n",
+            "        return\n",
+            "    value = text.strip()\n",
+            "    if value and any(\n",
+            "        left + value + right in record[\"q\"]\n",
+            "        for left, right in (\n",
+            "            (\"「\", \"」\"),\n",
+            "            (\"『\", \"』\"),\n",
+            "            ('\"', '\"'),\n",
+            "            (chr(96), chr(96)),\n",
+            "            (\"“\", \"”\"),\n",
+            "        )\n",
+            "    ):\n",
+            "        return\n",
+            "    return result\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "integrations/hermes/sumeru-recall/chronicle_link.py",
+      "base": null,
+      "patched": "b33e089dd50ccad8d4840489a822a31fe466c951802bfff706fcd203e8982e3d",
+      "hunks": [
+        {
+          "old_at": 0,
+          "new_at": 0,
+          "remove": [],
+          "add": [
+            "\"\"\"Optional Chronicle display hints. All original excerpts remain intact.\n",
+            "\n",
+            "No provider imports, persistent settings, database access or network calls.\n",
+            "An in-flight handoff contains only fingerprints and expiry times.\n",
+            "\"\"\"\n",
+            "\n",
+            "import hashlib\n",
+            "import json\n",
+            "import re\n",
+            "import sys\n",
+            "import threading\n",
+            "import time\n",
+            "from collections import OrderedDict\n",
+            "from pathlib import Path\n",
+            "\n",
+            "_ROOT = Path(__file__).resolve().parent.parent\n",
+            "_KEY = \"_sumeru_chronicle_hint_v1_\" + str(_ROOT)\n",
+            "_LOCK = threading.Lock()\n",
+            "_pending = OrderedDict()\n",
+            "_outputs = OrderedDict()\n",
+            "_HEADER = re.compile(r\"(?m)^\\[SESSION ([^\\s\\]]{1,256})(?: @ [^\\]\\r\\n]*)?\\]$\")\n",
+            "_ROLE = re.compile(r\"(?m)^(user|User|assistant|Assistant|system|tool): \")\n",
+            "_MATCH = \"[Sumeru | Identical text found in both retrievals. Independence unknown.]\"\n",
+            "_PRIOR = \"[Sumeru | A matching receipt concerns an earlier turn only.]\"\n",
+            "\n",
+            "\n",
+            "def _hash(text):\n",
+            "    return hashlib.sha256(text.encode(\"utf8\", \"surrogatepass\")).digest()\n",
+            "\n",
+            "\n",
+            "def _prune(cache, now):\n",
+            "    for key in [k for k, v in cache.items() if v[0] <= now]:\n",
+            "        cache.pop(key)\n",
+            "    while len(cache) > 256:\n",
+            "        cache.popitem(last=False)\n",
+            "\n",
+            "\n",
+            "def _single_quote(context):\n",
+            "    quotes = set()\n",
+            "    for line in context.splitlines():\n",
+            "        if not (line.startswith('\"') and line.endswith('\"')):\n",
+            "            continue\n",
+            "        try:\n",
+            "            value = json.loads(line)\n",
+            "        except ValueError:\n",
+            "            continue\n",
+            "        if isinstance(value, str) and value and len(value.splitlines()) == 1:\n",
+            "            quotes.add(_hash(value))\n",
+            "    return next(iter(quotes)) if len(quotes) == 1 else b\"\"\n",
+            "\n",
+            "\n",
+            "def publish(session_id, user_message, context):\n",
+            "    \"\"\"Associate a query with a single prefetch in this plugin directory.\"\"\"\n",
+            "    if not all(isinstance(v, str) and v for v in (session_id, user_message, context)):\n",
+            "        return\n",
+            "    if len(context) > 32768 or len(user_message) > 65536:\n",
+            "        return\n",
+            "    key = _hash(session_id), _hash(user_message)\n",
+            "    quote = _single_quote(context)\n",
+            "    with _LOCK:\n",
+            "        now = time.monotonic()\n",
+            "        _prune(_pending, now)\n",
+            "        # Chronicle cannot disambiguate concurrent identical queries.\n",
+            "        conflict = _pending.pop(key, None) is not None\n",
+            "        _pending[key] = now + 30, None if conflict else quote\n",
+            "        _prune(_pending, now)\n",
+            "        module = sys.modules.get(__name__)\n",
+            "        if module is not None:\n",
+            "            sys.modules[_KEY] = module\n",
+            "\n",
+            "\n",
+            "def rebind(old_session_id, session_id):\n",
+            "    \"\"\"A compression may rotate the session between the two callbacks.\"\"\"\n",
+            "    if not all(isinstance(v, str) and v for v in (old_session_id, session_id)):\n",
+            "        return\n",
+            "    if old_session_id == session_id:\n",
+            "        return\n",
+            "    old, new = _hash(old_session_id), _hash(session_id)\n",
+            "    with _LOCK:\n",
+            "        _prune(_pending, time.monotonic())\n",
+            "        for key in list(_pending):\n",
+            "            if key[0] == old:\n",
+            "                expiry, quote = _pending.pop(key)\n",
+            "                dest = new, key[1]\n",
+            "                _pending[dest] = expiry, None if dest in _pending else quote\n",
+            "\n",
+            "\n",
+            "def record_output(session_id, original, transformed):\n",
+            "    \"\"\"Accept only exact prefix/suffix augmentations produced by the host.\"\"\"\n",
+            "    if not all(isinstance(v, str) and v for v in (session_id, original, transformed)):\n",
+            "        return\n",
+            "    if len(transformed) > 32768 or transformed.startswith(original) == transformed.endswith(original):\n",
+            "        return\n",
+            "    key = _hash(session_id), _hash(transformed)\n",
+            "    with _LOCK:\n",
+            "        now = time.monotonic()\n",
+            "        _outputs[key] = (now + 900,)\n",
+            "        _outputs.move_to_end(key)\n",
+            "        _prune(_outputs, now)\n",
+            "\n",
+            "\n",
+            "def present(provider_path, session_id, query, text):\n",
+            "    \"\"\"Return an annotated copy only for complete, exact speaker excerpts.\"\"\"\n",
+            "    if not all(isinstance(v, str) and v for v in (session_id, query)):\n",
+            "        return text\n",
+            "    if len(query) > 65536 or Path(provider_path).resolve().parent.parent != _ROOT:\n",
+            "        return text\n",
+            "    with _LOCK:\n",
+            "        now = time.monotonic()\n",
+            "        _prune(_pending, now)\n",
+            "        _prune(_outputs, now)\n",
+            "        _, quote = _pending.pop((_hash(session_id), _hash(query)), (0, None))\n",
+            "        if quote is None or not isinstance(text, str) or not text or len(text) > 65536:\n",
+            "            return text\n",
+            "        receipts = set(_outputs)\n",
+            "    same = prior = False\n",
+            "    headers = list(_HEADER.finditer(text))\n",
+            "    for n, header in enumerate(headers):\n",
+            "        sid = _hash(header[1])\n",
+            "        stop = headers[n + 1].start() if n + 1 < len(headers) else len(text)\n",
+            "        roles = list(_ROLE.finditer(text, header.end(), stop))\n",
+            "        for i, role in enumerate(roles):\n",
+            "            end = roles[i + 1].start() if i + 1 < len(roles) else stop\n",
+            "            value = text[role.end():end].removesuffix(\"\\n\")\n",
+            "            if role[1].lower() == \"user\" and quote and _hash(value) == quote:\n",
+            "                same = True\n",
+            "            elif role[1].lower() == \"assistant\" and (sid, _hash(value)) in receipts:\n",
+            "                prior = True\n",
+            "    # Never shorten the text. The host may omit the other provider's context.\n",
+            "    return (_MATCH + \"\\n\" if same else \"\") + (_PRIOR + \"\\n\" if prior else \"\") + text\n",
+            "\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "integrations/hermes/sumeru-recall/handoff.py",
+      "base": null,
+      "patched": "3114e2498bc6cd25488a20df2f4cb34b298234d49a11072d21786f679bd59097",
+      "hunks": [
+        {
+          "old_at": 0,
+          "new_at": 0,
+          "remove": [],
+          "add": [
+            "\"\"\"Ephemeral, single-use delegation of the exact evidence shown to a parent.\"\"\"\n",
+            "\n",
+            "import collections\n",
+            "import os\n",
+            "import re\n",
+            "import time\n",
+            "\n",
+            "from .client import DATA\n",
+            "from .hooks import LOCK, turn\n",
+            "\n",
+            "_pending = collections.OrderedDict()\n",
+            "_object = re.compile(\n",
+            "    r\"(?<![A-Za-z0-9_-])[a-zA-Z]{1,12}[-_]\\d[\\w-]{0,20}(?![a-zA-Z0-9_-])\", re.ASCII\n",
+            ")\n",
+            "\n",
+            "\n",
+            "def paused():\n",
+            "    return (DATA / \"passive-paused\").exists() or (DATA / \"context-paused\").exists()\n",
+            "\n",
+            "\n",
+            "def offer(\n",
+            "    parent_session_id=\"\",\n",
+            "    parent_turn_id=\"\",\n",
+            "    child_session_id=\"\",\n",
+            "    child_subagent_id=\"\",\n",
+            "    child_goal=\"\",\n",
+            "    **kw,\n",
+            "):\n",
+            "    if (\n",
+            "        os.environ.get(\"SUMERU_SHARE_QUOTE\") != \"1\"\n",
+            "        or not all(\n",
+            "            (\n",
+            "                parent_session_id,\n",
+            "                parent_turn_id,\n",
+            "                child_session_id,\n",
+            "                child_subagent_id,\n",
+            "                child_goal,\n",
+            "            )\n",
+            "        )\n",
+            "        or paused()\n",
+            "    ):\n",
+            "        return\n",
+            "    rec = turn(session_id=parent_session_id, turn_id=parent_turn_id)\n",
+            "    if not rec or rec.get(\"omit\") or len(child_goal) > 8192:\n",
+            "        return\n",
+            "    packet = rec.get(\"decision\") or {}\n",
+            "    text = rec.get(\"shared_quote\", \"\")\n",
+            "    if (\n",
+            "        not text\n",
+            "        or len(text.encode(\"utf8\")) > 3000\n",
+            "        or rec.get(\"watch\")\n",
+            "        or packet.get(\"contract\")\n",
+            "    ):\n",
+            "        return\n",
+            "    if not packet or (\n",
+            "        packet.get(\"kind\") not in (\"work\", \"fact\", \"reminder\") or not packet.get(\"refs\")\n",
+            "    ):\n",
+            "        return\n",
+            "    # A parent can delegate unrelated subtasks to siblings. A shared session by\n",
+            "    # itself is insufficient. Never copy credentials, handles or write access.\n",
+            "    q = rec[\"q\"]\n",
+            "\n",
+            "    def ids(s):\n",
+            "        return {m.lower() for m in _object.findall(s)}\n",
+            "\n",
+            "    project = rec.get(\"scope\", {}).get(\"project\")\n",
+            "    same = child_goal == q\n",
+            "    if not same:\n",
+            "        keys = ids(child_goal)\n",
+            "        if keys or ids(q) or ids(text):\n",
+            "            if len(keys) != 1 or keys != ids(text) or keys != ids(q):\n",
+            "                return\n",
+            "        elif (\n",
+            "            not project\n",
+            "            or project == \"一般\"\n",
+            "            or project not in child_goal\n",
+            "            or project not in q\n",
+            "            or project not in text\n",
+            "        ):\n",
+            "            return\n",
+            "    with LOCK:\n",
+            "        now = time.monotonic()\n",
+            "        while _pending and (\n",
+            "            len(_pending) >= 128 or next(iter(_pending.values()))[0] < now\n",
+            "        ):\n",
+            "            _pending.popitem(last=False)\n",
+            "        _pending[(parent_session_id, child_session_id)] = (\n",
+            "            now + 120,\n",
+            "            parent_turn_id,\n",
+            "            child_goal,\n",
+            "            text,\n",
+            "        )\n",
+            "\n",
+            "\n",
+            "def take(\n",
+            "    parent_session_id=\"\",\n",
+            "    session_id=\"\",\n",
+            "    platform=\"\",\n",
+            "    user_message=\"\",\n",
+            "    is_first_turn=False,\n",
+            "    **kw,\n",
+            "):\n",
+            "    if platform != \"subagent\" or not parent_session_id or not session_id:\n",
+            "        return\n",
+            "    with LOCK:\n",
+            "        item = _pending.pop((parent_session_id, session_id), None)\n",
+            "    if (\n",
+            "        not item\n",
+            "        or paused()\n",
+            "        or not is_first_turn\n",
+            "        or os.environ.get(\"SUMERU_SHARE_QUOTE\") != \"1\"\n",
+            "    ):\n",
+            "        return\n",
+            "    expires, tid, goal, text = item\n",
+            "    if expires < time.monotonic() or not turn(\n",
+            "        session_id=parent_session_id, turn_id=tid\n",
+            "    ):\n",
+            "        return\n",
+            "    if isinstance(user_message, list):\n",
+            "        parts = [\n",
+            "            p.get(\"text\")\n",
+            "            for p in user_message\n",
+            "            if isinstance(p, dict) and p.get(\"type\") == \"text\"\n",
+            "        ]\n",
+            "        user_message = parts[0] if len(parts) == 1 else \"\"\n",
+            "    if isinstance(user_message, str) and (\n",
+            "        user_message == goal\n",
+            "        or (\n",
+            "            user_message.startswith(\"CONTEXT:\\n\")\n",
+            "            and user_message.endswith(\"\\n\\nTASK:\\n\" + goal)\n",
+            "        )\n",
+            "    ):\n",
+            "        return \"須彌芥｜父工作已查到的歷史資料，僅供核對。依本次分派工作。\\n\" + text\n",
+            "\n",
+            "\n",
+            "def discard(parent_session_id=\"\", child_session_id=\"\", **kw):\n",
+            "    with LOCK:\n",
+            "        _pending.pop((parent_session_id, child_session_id), None)\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "integrations/hermes/sumeru-recall/hooks.py",
+      "base": "594dd57f730c93564278ea86dedc7909f732760165700a42df321b3630fbd204",
+      "patched": "d7723993ecab7c9b8b3d898f5dc06bff0996da746dc26bf0339f94b7d9ab62a5",
+      "hunks": [
+        {
+          "old_at": 308,
+          "new_at": 308,
+          "remove": [],
+          "add": [
+            "        platform=platform,\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "integrations/hermes/sumeru-recall/receipts.py",
+      "base": "6cdde59057fce70802395ca16729a6cd1ae9118fb8e284f0d9214d861c22a5b4",
+      "patched": "f92459ac1d0335396b59d12bca72d2573a4b4ab077a8f9047953a63be4741b12",
+      "hunks": [
+        {
+          "old_at": 275,
+          "new_at": 275,
+          "remove": [],
+          "add": [
+            "                    and not re.search(r\"(?:原件|sid)\\s*[#：:]?\\s*\\d+\", response_text, re.I)\n"
+          ]
+        },
+        {
+          "old_at": 283,
+          "new_at": 284,
+          "remove": [],
+          "add": [
+            "        footer = \"須彌芥查閱紀錄　\" + (\"、\".join(rows) if rows else \"本輪沒有查閱憑據\")\n",
+            "        claimed = set(re.findall(r\"(?:原件(?:編號)?|sid)\\s*[#：:]?\\s*(\\d+)\", response_text, re.I))\n",
+            "        missing = claimed - set(re.findall(r\"原件 #(\\d+)\", footer))\n",
+            "        for bank, n in re.findall(r\"(個人|主庫)(?:庫)?原件\\s*#?\\s*(\\d+)\", response_text):\n",
+            "            if not re.search(re.escape(bank + \"原件 #\" + n) + r\"(?!\\d)\", footer):\n",
+            "                missing.add(bank + \" #\" + n)\n",
+            "        if missing:\n",
+            "            footer += \"。本回合未核對的原件編號 \" + \", \".join(sorted(missing))\n"
+          ]
+        },
+        {
+          "old_at": 288,
+          "new_at": 297,
+          "remove": [],
+          "add": [
+            "            if rows or missing:\n",
+            "                objective += \"\\n\" + footer\n"
+          ]
+        },
+        {
+          "old_at": 300,
+          "new_at": 311,
+          "remove": [
+            "        footer = \"須彌芥查閱紀錄　\" + \"、\".join(rows)\n",
+            "        claimed = set(re.findall(r\"(?:原件(?:編號)?|sid)\\s*[#：:]?\\s*(\\d+)\", response_text, re.I))\n",
+            "        missing = claimed - set(re.findall(r\"原件 #(\\d+)\", footer))\n",
+            "        for bank, n in re.findall(r\"(個人|主庫)(?:庫)?原件\\s*#?\\s*(\\d+)\", response_text):\n",
+            "            if not re.search(re.escape(bank + \"原件 #\" + n) + r\"(?!\\d)\", footer):\n",
+            "                missing.add(bank + \" #\" + n)\n",
+            "        if missing:\n",
+            "            footer += \"。本回合未核對的原件編號 \" + \", \".join(sorted(missing))\n"
+          ],
+          "add": []
+        }
+      ]
+    },
+    {
+      "path": "integrations/hermes/sumeru-recall/sdk.py",
+      "base": "c97eed849ed28d8d7e3c8b8cd422ab36b5e268246f762e53a5c0cd3f4312992a",
+      "patched": "4900ee722161a43d9d5d0f7f372976d104c1b65ad4c247288cc54f43257dafcd",
+      "hunks": [
+        {
+          "old_at": 8,
+          "new_at": 8,
+          "remove": [],
+          "add": [
+            "from . import channels, handoff\n"
+          ]
+        },
+        {
+          "old_at": 9,
+          "new_at": 10,
+          "remove": [
+            "from .client import CLIENT\n"
+          ],
+          "add": [
+            "from .client import CLIENT, DATA, LOG\n"
+          ]
+        },
+        {
+          "old_at": 35,
+          "new_at": 36,
+          "remove": [],
+          "add": [
+            "    last_audit: bool = False\n"
+          ]
+        },
+        {
+          "old_at": 42,
+          "new_at": 44,
+          "remove": [
+            "    \"\"\"Find an earlier quote or decision. Use needed_fact for the missing fact, project for its scope, query for original words or field for a named value. For a compacted chat use continuity=true. 回查原文、更正與撤回，資料不足請保留未知。\"\"\"\n"
+          ],
+          "add": [
+            "    \"\"\"Find an earlier quote or decision. Use needed_fact for the missing fact, project for its scope, query for original words or field for a named value. For a compacted chat use continuity=true. 回查原文、更正與撤回，資料不足請保留未知。last_audit=true 回看此對話前次的獨立核對紀錄。\"\"\"\n",
+            "    if params.last_audit:\n",
+            "        return channels.previous(ctx.session_id, ctx.task_id)\n"
+          ]
+        },
+        {
+          "old_at": 66,
+          "new_at": 70,
+          "remove": [],
+          "add": [
+            "    if event.parent_session_id or event.platform == \"subagent\":\n",
+            "        quote = handoff.take(**kw)\n",
+            "        return AddContext(quote) if quote else None\n"
+          ]
+        },
+        {
+          "old_at": 67,
+          "new_at": 74,
+          "remove": [],
+          "add": [
+            "    rec = active(**kw)\n"
+          ]
+        },
+        {
+          "old_at": 68,
+          "new_at": 76,
+          "remove": [
+            "        packet = active(**kw).get(\"context\")\n"
+          ],
+          "add": [
+            "        packet = rec.get(\"context\")\n"
+          ]
+        },
+        {
+          "old_at": 76,
+          "new_at": 84,
+          "remove": [
+            "        return AddContext(result[\"context\"])\n"
+          ],
+          "add": [
+            "        text = result[\"context\"]\n",
+            "        if (\n",
+            "            rec\n",
+            "            and not rec.get(\"omit\")\n",
+            "            and not rec.get(\"resume\")\n",
+            "            and (packet or rec.get(\"decision\"))\n",
+            "        ):\n",
+            "            rec[\"shared_quote\"] = text\n",
+            "            try:\n",
+            "                from . import chronicle_link\n",
+            "\n",
+            "                chronicle_link.publish(event.session_id, event.user_message, text)\n",
+            "            except ImportError:\n",
+            "                pass\n",
+            "            except Exception as exc:\n",
+            "                LOG.warning(\"Context marker unavailable %s\", type(exc).__name__)\n",
+            "        return AddContext(text)\n"
+          ]
+        },
+        {
+          "old_at": 86,
+          "new_at": 110,
+          "remove": [
+            "    text = worksheet(**args(event))\n",
+            "    if text is not None:\n",
+            "        return ReplaceResult(text)\n"
+          ],
+          "add": [
+            "    try:\n",
+            "        kw = args(event)\n",
+            "        rec = active(**kw)\n",
+            "        if not rec or rec.get(\"omit\") or handoff.paused():\n",
+            "            return\n",
+            "        # The readback snapshot still runs. Machine transports retain the exact schema.\n",
+            "        text = worksheet(**kw)\n",
+            "        if text is not None and not channels.machine(rec):\n",
+            "            return ReplaceResult(text)\n",
+            "    except Exception as exc:\n",
+            "        LOG.warning(\"Worksheet unavailable %s\", type(exc).__name__)\n"
+          ]
+        },
+        {
+          "old_at": 100,
+          "new_at": 132,
+          "remove": [
+            "    return receipts.finish(**args(event))\n"
+          ],
+          "add": [
+            "    try:\n",
+            "        kw = args(event)\n",
+            "        rec = active(**kw)\n",
+            "        if not rec or (DATA / \"passive-paused\").exists():\n",
+            "            return\n",
+            "        rendered = channels.deliver(event, receipts.finish(**kw), rec)\n",
+            "    except Exception as exc:\n",
+            "        LOG.warning(\"Readback unavailable %s\", type(exc).__name__)\n",
+            "        return\n",
+            "    if rendered and not rec.get(\"omit\"):\n",
+            "        try:\n",
+            "            from . import chronicle_link\n",
+            "\n",
+            "            chronicle_link.record_output(event.session_id, event.response_text, rendered)\n",
+            "        except ImportError:\n",
+            "            pass\n",
+            "        except Exception as exc:\n",
+            "            LOG.warning(\"Reply marker unavailable %s\", type(exc).__name__)\n",
+            "    return rendered\n"
+          ]
+        },
+        {
+          "old_at": 105,
+          "new_at": 155,
+          "remove": [
+            "    compact(receipts, **args(event))\n"
+          ],
+          "add": [
+            "    if not (DATA / \"passive-paused\").exists():\n",
+            "        compact(receipts, **args(event))\n",
+            "        try:\n",
+            "            from . import chronicle_link\n",
+            "\n",
+            "            chronicle_link.rebind(event.old_session_id, event.session_id)\n",
+            "        except ImportError:\n",
+            "            pass\n",
+            "        except Exception as exc:\n",
+            "            LOG.warning(\"Continuity marker unavailable %s\", type(exc).__name__)\n"
+          ]
+        },
+        {
+          "old_at": 110,
+          "new_at": 169,
+          "remove": [],
+          "add": [
+            "    handoff.offer(**args(event))\n"
+          ]
+        },
+        {
+          "old_at": 115,
+          "new_at": 175,
+          "remove": [],
+          "add": [
+            "    handoff.discard(**args(event))\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "integrations/hermes/sumeru-recall/selection.py",
+      "base": "80a40a7231edd6d219266926e15796740b3a6a87a3be6f224135ddf9f1fbdf3a",
+      "patched": "2326b102417b617534e1771d892a7551274d6a3bc7ed1d571cd6871366ae7374",
+      "hunks": [
+        {
+          "old_at": 143,
+          "new_at": 143,
+          "remove": [
+            "            text=record[\"q\"],\n"
+          ],
+          "add": [
+            "            # A verified file location is not a second work object.\n",
+            "            text=record[\"q\"].replace(path, \" \"),\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "src/sumeru/context/attributes.py",
+      "base": "b285c2ead1d9955b37abc76566b04d8cd9621ac8a008d04a1a2f030f0a29b3a4",
+      "patched": "319d7e723e70713163fff435ac7e2bc0bb7f53fdb203d3921be2788d70982603",
+      "hunks": [
+        {
+          "old_at": 368,
+          "new_at": 368,
+          "remove": [],
+          "add": [
+            "    # Two parses of one verified sentence do not create two witnesses.\n",
+            "    # Keep the sentence available but do not infer a field or authorise work.\n",
+            "    p = candidate.point\n",
+            "    if (\n",
+            "        len(fields) == 1\n",
+            "        and len(matching) == len(journal) == 2\n",
+            "        and {b.point.op for b in matching} == {\"set\", \"unclear\"}\n",
+            "        and all(\n",
+            "            (b.point.num, b.point.start, b.point.end, b.point.quote)\n",
+            "            == (p.num, p.start, p.end, p.quote)\n",
+            "            for b in matching\n",
+            "        )\n",
+            "        and len(candidate.key) >= 3\n",
+            "        and len(p.quote) <= 280\n",
+            "        and not HEDGE.search(p.quote)\n",
+            "        and any(num == p.num and text[p.start : p.end] == p.quote for num, text in rows)\n",
+            "    ):\n",
+            "        from sumeru.conversation.ledger import enc\n",
+            "\n",
+            "        return dict(\n",
+            "            kind=\"quote_only\",\n",
+            "            state=\"unclear\",\n",
+            "            refs=[p.num],\n",
+            "            context=\"同一段原話有多種解讀，僅供核對，不能據此認定已定案或執行。\\n\" + enc(p.quote),\n",
+            "            audit=[dict(event=p.num, start=p.start, end=p.end, effect=\"historical_quote\")],\n",
+            "        )\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "src/sumeru/context/reminders.py",
+      "base": "25d41db6c2b0b65cbde58a36372b3de06b1bea71afcb1ce794018abd22fa1852",
+      "patched": "f38bb72b5bc1afba7ae91972da13734bf91648719eec4f3e3683dc615bedb971",
+      "hunks": [
+        {
+          "old_at": 147,
+          "new_at": 147,
+          "remove": [],
+          "add": [
+            "        if text == q:\n",
+            "            from .work import borrowed\n",
+            "\n",
+            "            if borrowed(c, row, \"reminder\"):\n",
+            "                continue\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "src/sumeru/context/work.py",
+      "base": "9093c4c3cb8e513ceec09fd731f5e327c2225c44ca851de86ed5abe823dd0228",
+      "patched": "18713bc98cbf7402ca03b88f817a8d9536a80caec47b59cee9dd1feba500b105",
+      "hunks": [
+        {
+          "old_at": 17,
+          "new_at": 17,
+          "remove": [
+            "from .decision import HEADER, IDENT\n"
+          ],
+          "add": [
+            "from .decision import CANCEL, HEADER, IDENT, LABEL, REPLACE\n"
+          ]
+        },
+        {
+          "old_at": 164,
+          "new_at": 164,
+          "remove": [],
+          "add": [
+            "def borrowed(c, row, kind=\"work\"):\n",
+            "    \"\"\"A lookup receipt is an edge, never authority to fetch a quote.\"\"\"\n",
+            "    if not c.execute(\"SELECT 1 FROM sqlite_master WHERE name='choice42'\").fetchone():\n",
+            "        return ()\n",
+            "    saved = c.execute(\n",
+            "        \"SELECT report FROM choice42 WHERE root=? AND tid=?\", (row[\"root\"], row[\"tid\"])\n",
+            "    ).fetchone()\n",
+            "    if saved:\n",
+            "        try:\n",
+            "            pkt = json.loads(saved[0])\n",
+            "            if pkt.get(\"kind\") == kind and pkt.get(\"state\") == \"quoted\":\n",
+            "                ids = pkt.get(\"refs\")\n",
+            "                if (\n",
+            "                    isinstance(ids, list)\n",
+            "                    and 1 <= len(ids) <= 3\n",
+            "                    and all(type(i) is int and 0 < i < row[\"id\"] for i in ids)\n",
+            "                ):\n",
+            "                    return tuple(ids)\n",
+            "        except (ValueError, TypeError, AttributeError):\n",
+            "            pass\n",
+            "    return ()\n",
+            "\n",
+            "\n"
+          ]
+        },
+        {
+          "old_at": 204,
+          "new_at": 227,
+          "remove": [],
+          "add": [
+            "    parents = ()\n",
+            "    echoes = set()\n"
+          ]
+        },
+        {
+          "old_at": 260,
+          "new_at": 285,
+          "remove": [],
+          "add": [
+            "        # Never promote a verbatim retransmission into new evidence for itself.\n",
+            "        # Every predecessor must independently pass the usual scope and seals.\n",
+            "        if text == q:\n",
+            "            echoes.add(row[\"id\"])\n",
+            "            continue\n",
+            "        if found:\n",
+            "            if text == found[0][1]:\n",
+            "                continue\n",
+            "            if row[\"id\"] not in parents:\n",
+            "                if code and found[0][2] != \"object_only\":\n",
+            "                    break\n",
+            "                return\n",
+            "            found.append((row, text, via))\n",
+            "            break\n"
+          ]
+        },
+        {
+          "old_at": 261,
+          "new_at": 300,
+          "remove": [
+            "        if len(found) > 1:\n",
+            "            return\n",
+            "        if code and via != \"object_only\":\n"
+          ],
+          "add": [
+            "        parents = borrowed(c, row)\n",
+            "        if any(p.search(text) for p in (CHANGE, REPLACE, CANCEL, LABEL)):\n",
+            "            parents = ()\n",
+            "        if code and via != \"object_only\" and not parents:\n"
+          ]
+        },
+        {
+          "old_at": 271,
+          "new_at": 311,
+          "remove": [
+            "        \"\"\"SELECT body FROM agent37 WHERE root=? AND id>? AND kind='user'\n"
+          ],
+          "add": [
+            "        \"\"\"SELECT body,id FROM agent37 WHERE root=? AND id>? AND kind='user'\n"
+          ]
+        },
+        {
+          "old_at": 278,
+          "new_at": 318,
+          "remove": [],
+          "add": [
+            "        if item[1] in echoes:\n",
+            "            continue\n"
+          ]
+        },
+        {
+          "old_at": 283,
+          "new_at": 325,
+          "remove": [],
+          "add": [
+            "    if len(found) == 2:\n",
+            "        # Preserve a later instruction verbatim, even if it retrieved the earlier one.\n",
+            "        # Do not resolve a possible amendment from a retrieval trace.\n",
+            "        context = (\n",
+            "            \"歷史資料（本人原話，依時間排列）\\n較早 \"\n",
+            "            + enc(found[1][1])\n",
+            "            + \"\\n後來 \"\n",
+            "            + enc(text)\n",
+            "            + \"\\n後句若有更正或撤回，以後句為準。單純催辦不改原決定。\"\n",
+            "        )\n"
+          ]
+        },
+        {
+          "old_at": 294,
+          "new_at": 346,
+          "remove": [
+            "        refs=[row[\"id\"]],\n",
+            "        version_bound=bool(row[\"space\"]),\n"
+          ],
+          "add": [
+            "        refs=[r[\"id\"] for r, _, _ in reversed(found)],\n",
+            "        version_bound=all(r[\"space\"] for r, _, _ in found),\n"
+          ]
+        },
+        {
+          "old_at": 299,
+          "new_at": 351,
+          "remove": [
+            "        audit=[dict(event=row[\"id\"], start=0, end=len(text), effect=\"historical_quote\")],\n"
+          ],
+          "add": [
+            "        audit=[\n",
+            "            dict(event=r[\"id\"], start=0, end=len(t), effect=\"historical_quote\")\n",
+            "            for r, t, _ in reversed(found)\n",
+            "        ],\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "integrations/hermes/sumeru-recall/plugin.yaml",
+      "base": "c1420144ae22f9c6f4b0811ebbbfcf95a91fcf8c4e00ba2307a4d917d63811bb",
+      "patched": "c1420144ae22f9c6f4b0811ebbbfcf95a91fcf8c4e00ba2307a4d917d63811bb"
+    },
+    {
+      "path": "integrations/hermes/sumeru-recall/__init__.py",
+      "base": "c052785e45a8e70252d7f1877dedc2ce31d04864bbcefd36de1f15bbc048258f",
+      "patched": "c052785e45a8e70252d7f1877dedc2ce31d04864bbcefd36de1f15bbc048258f"
+    },
+    {
+      "path": "integrations/hermes/sumeru-recall/client.py",
+      "base": "1e0db1d5c3ad154a5bf6159220420a94f431b824239931b50818c98248b27a92",
+      "patched": "1e0db1d5c3ad154a5bf6159220420a94f431b824239931b50818c98248b27a92"
+    },
+    {
+      "path": "integrations/hermes/sumeru-recall/host.py",
+      "base": "0f3a38b4fb8c847d6d659e65ce4d64927cc9245b72a8c55594b82d17b95ce742",
+      "patched": "0f3a38b4fb8c847d6d659e65ce4d64927cc9245b72a8c55594b82d17b95ce742"
+    },
+    {
+      "path": "integrations/hermes/sumeru-recall/manifest.py",
+      "base": "d5993c68296add5a987ca8fbedc7f728d0ba3858ebd6e3f5d05d4af67fd5ff1d",
+      "patched": "d5993c68296add5a987ca8fbedc7f728d0ba3858ebd6e3f5d05d4af67fd5ff1d"
+    },
+    {
+      "path": "integrations/hermes/sumeru-recall/watch.py",
+      "base": "ff7a4a99c073874f79bc1d451cc96fdfe9c1912af9325e1808cee7e718becd9c",
+      "patched": "ff7a4a99c073874f79bc1d451cc96fdfe9c1912af9325e1808cee7e718becd9c"
+    },
+    {
+      "path": "src/sumeru/_version.py",
+      "base": "a4de0f84ddb9ef5657afc6bb8485f38cc274f75a9fdc47cf2bf06fd886cb5dc9",
+      "patched": "a4de0f84ddb9ef5657afc6bb8485f38cc274f75a9fdc47cf2bf06fd886cb5dc9"
+    },
+    {
+      "path": "src/sumeru/connect.py",
+      "base": "a0b4b88c3c331f79d5f952a5c6db03f16bd550e046e84823a87371860b07f67e",
+      "patched": "a0b4b88c3c331f79d5f952a5c6db03f16bd550e046e84823a87371860b07f67e"
+    }
+  ],
+  "lcm": [
+    {
+      "path": "engine.py",
+      "base": "df91ca4e37d204e95e1646e2f5944008d0f96b765b13ad3241ad917c88c41259",
+      "patched": "d859afc27acc3672f00847abc18b372046b1259bddaa65da8f975cd3c2728867",
+      "hunks": [
+        {
+          "old_at": 2138,
+          "new_at": 2138,
+          "remove": [],
+          "add": [
+            "        flushed = getattr(self, \"_verified_compaction_flush\", None)\n",
+            "        self._verified_compaction_flush = None\n",
+            "        # A committed in-place rewrite preserves the active cursor, just like\n",
+            "        # a rotation. Ordinary opens and fresh engines still reconcile normally.\n",
+            "        keep_cursor = (\n",
+            "            flushed is not None and flushed == (session_id, self._ingest_cursor)\n",
+            "            and self._last_compression_status == \"compacted\" and not self._ingest_cursor_needs_reconcile\n",
+            "            and kwargs.get(\"boundary_reason\") == \"compression\"\n",
+            "            and session_id == self._session_id == kwargs.get(\"old_session_id\")\n",
+            "        )\n"
+          ]
+        },
+        {
+          "old_at": 2402,
+          "new_at": 2412,
+          "remove": [
+            "        self._schedule_ingest_cursor_reconciliation()\n"
+          ],
+          "add": [
+            "        if keep_cursor:\n",
+            "            self._ingest_cursor = flushed[1]\n",
+            "            self._ingest_cursor_needs_reconcile = False\n",
+            "        else:\n",
+            "            self._schedule_ingest_cursor_reconciliation()\n"
+          ]
+        },
+        {
+          "old_at": 2750,
+          "new_at": 2764,
+          "remove": [],
+          "add": [
+            "    def _flush_session_end_messages(self, session_id: str, messages: List[Dict[str, Any]]) -> None:\n",
+            "        \"\"\"Hermes may finish compression by flushing a deep copy of the OLD transcript.\n",
+            "\n",
+            "        The live cursor now addresses the shorter NEW transcript. Only translate\n",
+            "        an exact, ordered match of the entire previously ingested snapshot in\n",
+            "        this session. Repeated individual messages are never deduplicated.\n",
+            "        \"\"\"\n",
+            "        source = self._last_active_replay_source_identities\n",
+            "        cursor = self._ingest_cursor\n",
+            "        self._verified_compaction_flush = None\n",
+            "        if (\n",
+            "            self._last_compression_status == \"compacted\"\n",
+            "            and session_id == self._session_id == getattr(self, \"_replay_source_session\", None)\n",
+            "            and not self._ingest_cursor_needs_reconcile\n",
+            "            and 0 < cursor < len(source) <= len(messages)\n",
+            "            and all(self._message_replay_identity(messages[i]) == x for i, x in enumerate(source))\n",
+            "        ):\n",
+            "            if len(messages) == len(source):\n",
+            "                self._verified_compaction_flush = (session_id, cursor)\n",
+            "                return\n",
+            "            # A retained tail may follow the snapshot. Run the normal ingestion\n",
+            "            # path on that suffix, then translate its cursor back to live space.\n",
+            "            self._ingest_cursor = len(source)\n",
+            "            try:\n",
+            "                self._ingest_messages(messages)\n",
+            "            finally:\n",
+            "                self._ingest_cursor = cursor + max(0, self._ingest_cursor - len(source))\n",
+            "            self._verified_compaction_flush = (session_id, self._ingest_cursor)\n",
+            "            return\n",
+            "        self._ingest_messages(messages)\n",
+            "\n"
+          ]
+        },
+        {
+          "old_at": 3029,
+          "new_at": 3074,
+          "remove": [
+            "                    self._ingest_messages(messages)\n"
+          ],
+          "add": [
+            "                    self._flush_session_end_messages(session_id, messages)\n"
+          ]
+        },
+        {
+          "old_at": 3753,
+          "new_at": 3798,
+          "remove": [],
+          "add": [
+            "        self._replay_source_session = self._session_id\n"
+          ]
+        }
+      ]
+    }
+  ],
+  "chronicle": [
+    {
+      "path": "provider.py",
+      "base": "e54339dfb3737726a23eb8f2eaf7794ca32387426711b4f607407efa36f49393",
+      "patched": "cd71de6760c220480370f29dcc2631ef24c2cd01c697a3364741416db049d960",
+      "hunks": [
+        {
+          "old_at": 566,
+          "new_at": 566,
+          "remove": [],
+          "add": [
+            "            # Optional display hints for an already loaded Sumeru adapter.\n",
+            "            try:\n",
+            "                import sys\n",
+            "                key = \"_sumeru_chronicle_hint_v1_\" + str(Path(__file__).resolve().parent.parent)\n",
+            "                link = sys.modules.get(key)\n",
+            "                if link is not None:\n",
+            "                    shown = link.present(__file__, session_id or self._session_id, query, text)\n",
+            "                    if isinstance(text, str) and text and isinstance(shown, str) and shown.endswith(text):\n",
+            "                        text = shown\n",
+            "            except Exception:\n",
+            "                logger.debug(\"Sumeru display hint unavailable\", exc_info=True)\n"
+          ]
+        }
+      ]
+    }
+  ]
+}
