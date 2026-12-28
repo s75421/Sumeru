@@ -4,6 +4,8 @@
 
 **把原話留在模型外，用一小段有出處的記憶，把事情接著做下去。**
 
+> **Hermes 也有 LCM、Chronicle 或其他記憶外掛嗎？** 在部分組合下，壓縮後可能重複寫入，回覆加字也可能讓 JSON 自動化失敗。先用副本比對。 [看適用版本、檢查方法、選用修補包和還原步驟](docs/hermes-compatibility.md)
+
 [互動導覽](https://s75421.github.io/Sumeru/#zh-Hant/0) · [下載 4.7.0](https://github.com/s75421/Sumeru/releases/tag/v4.7.0) · [實測與版本說明](docs/4.7.md) · [授權說明](NOTICE.md)
 
 須彌芥是獨立的本機外部記憶系統。你可以自己查、用 Python 接到其他工具，或讓 Hermes 在對話中帶回原文。資料存在 SQLite，核心能離線使用，不需顯示卡或語言模型。換模型時，保留資料庫和查詢介面即可沿用紀錄。

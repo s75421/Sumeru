@@ -22,6 +22,9 @@ docs/4.7.md
 docs/architecture.md
 docs/experience.md
 docs/four.md
+docs/hermes-compatibility.en.md
+docs/hermes-compatibility.md
+docs/hermes-compatibility.zh-Hans.md
 docs/lineage.md
 docs/quickstart.md
 docs/release.md

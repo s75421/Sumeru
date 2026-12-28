@@ -1,5 +1,7 @@
 # 選用的 Hermes 介面
 
+> **Hermes · LCM · Chronicle · JSON**　[相容性與選用修補](../../docs/hermes-compatibility.md) · [兼容性及可选补丁](../../docs/hermes-compatibility.zh-Hans.md) · [Compatibility and optional fixes](../../docs/hermes-compatibility.en.md)
+
 這個資料夾隨原始碼提供。安裝核心套件不會註冊外掛，也不會接管 Hermes 的記憶設定。
 
 ## Windows 4.7.0

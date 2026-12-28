@@ -4,6 +4,8 @@
 
 **把原话保存在模型外，用一小段有出处的记忆，把事情接着做下去。**
 
+> **Hermes 还装了 LCM、Chronicle 或其他记忆插件吗？** 在部分组合下，压缩后可能重复写入，回复中追加文字也可能导致 JSON 自动化失败。请先用副本对比。 [查看适用版本、检查方法、可选补丁包和还原步骤](docs/hermes-compatibility.zh-Hans.md)
+
 [互动导览](https://s75421.github.io/Sumeru/#zh-Hans/0) · [下载 4.7.0](https://github.com/s75421/Sumeru/releases/tag/v4.7.0) · [实测与版本说明](docs/4.7.md) · [许可说明](NOTICE.md)
 
 须弥芥是独立的本地外部记忆系统。你可以自己查、用 Python 接入其他工具，或让 Hermes 在对话中找回原文。数据保存在 SQLite，核心可离线使用，无需显卡或语言模型。更换模型时，保留数据库和查询接口即可沿用记录。

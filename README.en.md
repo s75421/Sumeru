@@ -4,6 +4,8 @@
 
 **Store the originals outside the model. Bring back a short, traceable excerpt to pick up where you left off.**
 
+> **Running Hermes with LCM, Chronicle or other memory plugins?** Some setups can repeat writes after compaction or break JSON automation by adding text. Test on a copy first. [Check versions, diagnostics, optional fixes and rollback](docs/hermes-compatibility.en.md)
+
 [Interactive guide](https://s75421.github.io/Sumeru/#en/0) · [Download 4.7.0](https://github.com/s75421/Sumeru/releases/tag/v4.7.0) · [Tests and release notes](docs/4.7.md) · [Licensing](NOTICE.md)
 
 Sumeru is an independent local memory store. Search records yourself, call the Python API or let Hermes retrieve evidence during a conversation. The SQLite core works offline without a GPU or language model. Keep your database and reconnect your tools when you change models.
