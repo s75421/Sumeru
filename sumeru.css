@@ -33,3 +33,15 @@ td,thead th:not(:first-child){text-align:center}td:last-child{font-weight:700}
 @media(max-width:820px){#work46 .s46-paper{margin-top:24px}}
 @media(max-width:430px){#work46 .s46-options{gap:8px}#work46 label{gap:6px}#work46 fieldset:first-child label{font-size:14px}#work46 .s46-result{padding:16px}}
 @media(max-width:290px){#work46 .s46-options{grid-template-columns:1fr}}
+
+/* 5.0 · Source records */
+#hermes-compat{border-left:3px solid #984317;background:#f7eddf;padding:10px 15px;margin:1rem 0;font-size:15px;line-height:1.6}
+#journal50{scroll-margin-top:1rem}
+#journal50 .journal-records{background:#eff2e8;border:1px solid #bac8b8;border-radius:18px 18px 40px 18px;padding:clamp(16px,3vw,30px)}
+#journal50 details{border-top:1px solid #bac8b8}
+#journal50 details:first-of-type{margin-top:12px}
+#journal50 summary{font-weight:650;cursor:pointer;padding:13px 4px;line-height:1.5}
+#journal50 summary::marker{color:#86461f}
+#journal50 summary:focus-visible{outline:3px solid #86461f;outline-offset:2px}
+#journal50 details p{margin:0 4px 18px;line-height:1.6;color:#34534b}
+@media(max-width:820px){#journal50 .journal-records{margin-top:24px}}
