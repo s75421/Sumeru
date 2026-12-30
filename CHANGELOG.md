@@ -1,5 +1,12 @@
 # 版本紀錄
 
+## 5.0.1
+
+- Match a historical claim to the same job and dispatch attempt. Where available, show the tool notice and later user wording alongside the original.
+- Avoid accidental reuse of unrelated work quotes. Preserve terminal receipts on late notifications. A completion report still requires separate acceptance.
+- Preserve the reply when audit headings occur in the text. Distinguish tool identities from people and keep neighboring actions out of path values.
+- See [繁體中文](docs/5.0.md) · [简体中文](docs/5.0.zh-Hans.md) · [English](docs/5.0.en.md) for upgrade steps, the bounded local notification lookup and its limits.
+
 ## 5.0.0
 
 - Add a separate local journal with indexed retrieval, source tracing and surrounding conversation records. Use `python -m sumeru5 --help` to explore the standalone interface.

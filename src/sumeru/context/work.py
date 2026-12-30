@@ -17,6 +17,7 @@ from sumeru.conversation.seals import sig, trust
 
 from .decision import CANCEL, HEADER, IDENT, LABEL, REPLACE
 from .reminders import CHANGE, NEGATIVE, declined
+from .workscope import Scope
 
 # Keep the retrieval budget independent from the number of words put into
 # the prompt. Repeated questions are easy to verify but are not new evidence.
@@ -412,13 +413,18 @@ def _evidence(c, root, event):
         query = obj + " " + field + " " + locator
     if code and len(code) < 4:
         return
-    rows = candidates(c, code, query, event["turn"], obj if objects else "")
+    scope = None if target else Scope(c, root, event["turn"], locator, IDENT)
+    # Long opaque IDs aren't in the legacy object45 index. Narrow the FTS
+    # query *before* the recency cap so common prose can't evict the object.
+    exact = next(iter(scope.ids)) if scope and len(scope.ids) == 1 else ""
+    rows = candidates(c, code, query, event["turn"], obj if objects else exact)
     if not rows:
         return
 
     found = []
     parents = ()
     echoes = set()
+    conflict = False
     a = normalize(IDENT.sub(" ", query))
     if key:
         rows.sort(key=lambda row: row["space"] != key)
@@ -477,6 +483,11 @@ def _evidence(c, root, event):
             prior_ids = {s.casefold() for s in IDENT.findall(text)}
             if prior_ids != {code} and (prior_ids or code):
                 continue
+            # Check every edge, including an old borrowed quote that predates
+            # object scoping. Receipts never grant permission to skip a check.
+            if not scope.accepts(row, text):
+                conflict = True
+                continue
             b = normalize(IDENT.sub(" ", text))
             if code:
                 if not set(units(a)).intersection(units(b)):
@@ -518,6 +529,10 @@ def _evidence(c, root, event):
         if code and via != "object_only" and not parents:
             break
     if not found:
+        if conflict and code:
+            # The less constrained legacy reminder route cannot overrule a
+            # known mismatch in a candidate containing this same record key.
+            return dict(kind="quiet", state="unavailable", context="", audit=[])
         return
     _, text, via = found[0]
     local = all(root == r["root"] for r, _, _ in found)

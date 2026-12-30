@@ -11,7 +11,7 @@ from hermes_sdk.hooks import AddContext, ReplaceResult
 from . import channels, evidence, handoff, skill_evidence
 from .artifacts import observe_tool, worksheet
 from .client import CLIENT, DATA, LOG
-from .hooks import child, compact, observe_stop, pre, spawn_child
+from .hooks import LOCK, TURNS, child, compact, observe_stop, pre, spawn_child
 from .hooks import skill as skill_event
 from .hooks import turn as active
 from .host import cleanup
@@ -77,6 +77,14 @@ def args(event):
     }
 
 
+def _bound_event(payload):
+    rec = active(**payload)
+    task = payload.get("task_id")
+    if not rec or rec.get("_interrupted") or (task and rec.get("task") and rec["task"] != task):
+        return None
+    return rec
+
+
 @plugin.setup
 def setup(ctx):
     def close():
@@ -138,7 +146,10 @@ def before(ctx, event):
 @plugin.on(turn.reply_ready)
 def reply(ctx, event):
     kw = args(event)
-    evidence.reply(active(**kw), event)
+    rec = _bound_event(kw)
+    if not rec:
+        return
+    evidence.reply(rec, event)
     cleanup(**kw)
 
 
@@ -146,7 +157,7 @@ def reply(ctx, event):
 def result(ctx, event):
     try:
         kw = args(event)
-        rec = active(**kw)
+        rec = _bound_event(kw)
         if not rec or rec.get("omit") or handoff.paused():
             return
         # The readback snapshot still runs. Machine transports retain the exact schema.
@@ -161,7 +172,12 @@ def result(ctx, event):
 @plugin.on(tools.finished)
 def finished(ctx, event):
     payload = args(event)
-    rec = active(**payload)
+    rec = _bound_event(payload)
+    # SDK identifiers are optional. Never attribute a late result to another
+    # task just because its window is the only one still open.
+    if not rec or not payload.get("turn_id"):
+        # A task may outlive multiple turns. No durable attribution is possible.
+        return
     evidence.finished(rec, event)
     observe_tool(**payload)
     if rec:
@@ -191,7 +207,7 @@ def finished(ctx, event):
 def output(ctx, event):
     try:
         kw = args(event)
-        rec = active(**kw)
+        rec = _bound_event(kw)
         if not rec or (DATA / "passive-paused").exists():
             return
         rendered = channels.deliver(event, receipts.finish(**kw), rec)
@@ -252,20 +268,45 @@ def lifecycle(ctx, event):
 
 @plugin.on(turn.end)
 def turn_ended(ctx, event):
-    if event.turn_id:
-        evidence.abandon(active(session_id=event.session_id, turn_id=event.turn_id))
-    if event.failed is True or event.interrupted is True:
-        handoff.abandon(event.session_id, event.turn_id)
+    # Early exits may skip reply_ready. A Gateway task id can span several turns.
+    sid, tid = event.session_id, event.turn_id
+    if not sid or not tid:
+        return
+    task = getattr(event, "task_id", None)
+    with LOCK:
+        record = TURNS.get((sid, tid))
+        if task and record and record.get("task") and task != record["task"]:
+            return
+    try:
+        if event.failed is True or event.interrupted is True:
+            # The handoff needs the live record to locate any compaction aliases.
+            handoff.abandon(sid, tid)
+    finally:
+        with LOCK:
+            same = TURNS.get((sid, tid)) is record
+            if same and record is not None:
+                # Match by object identity, never by task or by equal content.
+                for key in [k for k, value in TURNS.items() if value is record]:
+                    TURNS.pop(key, None)
+                evidence.abandon(record)
+        # With empty text finish discards pending aliases without verifying or
+        # emitting a reply. Leave completed audit and late child records intact.
+        if same:
+            receipts.finish(session_id=sid, turn_id=tid, response_text="")
 
 
 @plugin.on(turn.interrupted)
 def stop(ctx, event):
     payload = args(event)
     sid = payload.get("session_id")
+    rec = _bound_event(payload)
+    if not rec:
+        return
     if sid:
         from . import scene_link
 
-        evidence.abandon(active(**payload))
+        rec["_interrupted"] = True
+        evidence.abandon(rec)
         scene_link.drop(sid)
         handoff.clear_session(sid)
     observe_stop(**payload)

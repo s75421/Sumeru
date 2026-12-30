@@ -82,11 +82,13 @@ src/sumeru/context/selection.py
 src/sumeru/context/spoken.py
 src/sumeru/context/tables.py
 src/sumeru/context/work.py
+src/sumeru/context/workscope.py
 src/sumeru/conversation/__init__.py
 src/sumeru/conversation/assurance.py
 src/sumeru/conversation/calibration.py
 src/sumeru/conversation/capture.py
 src/sumeru/conversation/continuity.py
+src/sumeru/conversation/counterevidence.py
 src/sumeru/conversation/derive.py
 src/sumeru/conversation/events.py
 src/sumeru/conversation/examples46.py
@@ -94,6 +96,7 @@ src/sumeru/conversation/focus.py
 src/sumeru/conversation/interpret.py
 src/sumeru/conversation/jobs.py
 src/sumeru/conversation/ledger.py
+src/sumeru/conversation/notices.py
 src/sumeru/conversation/objective.py
 src/sumeru/conversation/passage.py
 src/sumeru/conversation/phrases.py
@@ -160,6 +163,8 @@ src/sumeru5/observer.py
 src/sumeru5/work.py
 tests/audit_cases.json
 tests/scenarios.py
+tests/test_501_hermes.py
+tests/test_501_scope.py
 tests/test_adapter_sdk.py
 tests/test_architecture.py
 tests/test_attributes.py

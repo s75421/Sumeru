@@ -1,7 +1,7 @@
 manifest_version: 2
 api_version: 1
 name: sumeru-recall
-version: 5.0.0
+version: 5.0.1
 kind: standalone
 requires_hermes: ">=1.1.1"
 description: 須彌芥 5.0 獨立記憶查詢、原件回條與選用的本機工作經歷

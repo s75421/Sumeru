@@ -106,7 +106,24 @@ def receipt(packet):
         "version",
         "error",
     )
-    return {
-        "過去工單": [{k: jobs[0][k] for k in allowed if k in jobs[0]}],
-        "提示": packet.get("提示", "歷史工單，現況需查原工具。"),
-    }
+    entry = {k: jobs[0][k] for k in allowed if k in jobs[0]}
+    # Keep the string enum for software. Render a short local gloss from
+    # trusted state codes only, without copying descriptions from a tool.
+    from ..conversation.jobs import LABELS
+
+    state = entry.get("state")
+    if isinstance(state, str) and state in LABELS:
+        entry["本案當時狀態"] = {
+            "unknown": "無法確認",
+            "blocked": "等待處理",
+            "completed": "工具回報已結束，驗收另計",
+        }.get(state, LABELS[state])
+    hint = packet.get("提示", "歷史工單，現況需查原工具。")
+    ref = entry.get("ref")
+    if (
+        "本案當時狀態" in entry
+        and isinstance(ref, str)
+        and re.fullmatch(r"[a-zA-Z0-9_.:-]{1,72}", ref)
+    ):
+        hint += f" 工單 {ref} 當時的進度是「{entry['本案當時狀態']}」。"
+    return {"過去工單": [entry], "提示": hint}

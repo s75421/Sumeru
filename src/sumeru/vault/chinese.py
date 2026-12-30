@@ -42,7 +42,7 @@ RX = {a: re.compile(r, re.I) for a, r in AXES.items()}
 def tags(text, project, kind, actor, subject):
     result = {"專案/" + project, "來源/" + kind, "實體/" + subject}
     if actor:
-        result.add("人物/" + actor)
+        result.add(("工具/" if kind == "tool" else "人物/") + actor)
     for axis, rx in RX.items():
         values = set()
         for m in rx.finditer(text):

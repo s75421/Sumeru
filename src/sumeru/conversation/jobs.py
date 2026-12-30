@@ -132,6 +132,41 @@ def _process(d: dict, raw: str, state: str, ref: str, tool: str) -> tuple[str, s
     return state, ""
 
 
+def _structured_state(d, kind, state, error):
+    """Use explicit booleans, never infer success from a counter or a human label."""
+    live = d.get("active") is True or d.get("running") is True
+    stopped = d.get("cancelled") is True or d.get("canceled") is True
+    waiting = d.get("awaiting_input") is True or d.get("awaiting_approval") is True
+    if kind == "comic":
+        waiting |= any(
+            d.get(k) is True for k in ("awaiting_text", "awaiting_parts", "awaiting_shoot")
+        )
+    if error and error != "tool_error":
+        return state, error
+    if (
+        (live and state in ("completed", "failed", "stopped", "paused", "blocked"))
+        or (stopped and (live or waiting or state not in ("unknown", "stopped")))
+        or (waiting and (live or state in ("completed", "stopped", "failed", "running")))
+    ):
+        return "unknown", "state_conflict"
+    if stopped and not error:
+        return "stopped", ""
+    if waiting and not error and state in ("unknown", "blocked"):
+        return "blocked", ""
+    if (
+        kind == "comic"
+        and d.get("active") is False
+        and state == "unknown"
+        and d.get("script_ready") is True
+        and d.get("awaiting_shoot") is False
+    ):
+        if error == "tool_error" and d.get("error"):
+            return "blocked", error
+        if not error and d.get("role_decision") and d.get("role_blocked") is False:
+            return "paused", ""
+    return state, error
+
+
 def _row(
     tool: str, kind: str, act: str, args: dict, d: dict, status: str, pos: int, outer: dict
 ) -> dict:
@@ -164,7 +199,7 @@ def _row(
             acceptance = "rejected"
         elif raw == "候選書冊通過":
             acceptance = "reported"
-        if d.get("active") is True and state in ("unknown", "paused", "completed"):
+        if d.get("active") is True and state == "unknown":
             state = "running"
         if (
             d.get("audit_active") is True
@@ -247,6 +282,9 @@ def _row(
         ):
             state = "reported"
     if kind in ("job", "comic"):
+        state, error = _structured_state(d, kind, state, error)
+        if error == "state_conflict":
+            acceptance = "unknown"
         if state == "unknown" and not raw:
             if d.get("active") is True or d.get("running") is True:
                 state = "running"
@@ -283,7 +321,14 @@ def _row(
         ref, error = "", "ref_mismatch"
     if not ref and kind == "job":
         kind = "call"
-    if error in ("not_found", "stale_receipt", "version_changed", "ref_mismatch", "invalid_ticket"):
+    if error in (
+        "not_found",
+        "stale_receipt",
+        "version_changed",
+        "ref_mismatch",
+        "invalid_ticket",
+        "state_conflict",
+    ):
         state, acceptance = "unknown", "unknown"
     elif state in ("failed", "timeout"):
         error = error or ("timeout" if state == "timeout" else "job_error")
@@ -433,16 +478,46 @@ def _key(r: dict) -> tuple:
 
 
 def _history(records: Iterable[dict]) -> list[dict]:
-    events, seen = [], set()
+    events, seen = [], {}
     for r in records:
         if not isinstance(r, dict) or not _text(r.get("ref")) or not _text(r.get("kind")):
             continue
-        token = _id(r.get("event_id")) or _id(r.get("call_id"))
+        token = _id(r.get("source_call")) or _id(r.get("call_id")) or _id(r.get("event_id"))
         if token:
-            key = (_key(r), token, _id(r.get("ordinal")))
+            key = (_key(r), token, _stamp(r.get("observed_at")))
             if key in seen:
+                n = seen[key]
+                old = events[n]
+                moved = old.get("ordinal") != r.get("ordinal")
+                if moved or any(
+                    old.get(k) != r.get(k)
+                    for k in (
+                        "state",
+                        "acceptance",
+                        "error",
+                        "artifact",
+                        "version",
+                        "submitted",
+                        "detail",
+                        "title",
+                    )
+                ):
+                    # No arbitrary winner or artifact path when replay order changes.
+                    merged = {k: v for k, v in old.items() if k in r and v == r[k]}
+                    merged.update(
+                        state="unknown",
+                        label=LABELS["unknown"],
+                        error="receipt_conflict",
+                        acceptance="unknown",
+                    )
+                    if moved or old.get("order_conflict"):
+                        merged["order_conflict"] = True
+                    times = [v for v in (_when(old), _when(r)) if v is not None]
+                    if times:
+                        merged["ts"] = min(times)
+                    events[n] = merged
                 continue
-            seen.add(key)
+            seen[key] = len(events)
         events.append(r)
     if all(_when(r) is not None for r in events):
         events.sort(key=_when)
@@ -608,14 +683,28 @@ def lookup(records: Iterable[dict], query: str, now: Any = None) -> dict:
     )
     explicit.update(
         re.findall(
-            r"(?:案號|工單號|ticket|job_id|session_id|subagent_id)\s*[:=#]?\s*([a-z0-9_.-]+)",
+            r"(?:案號|工單號|ticket|job_id|session_id|subagent_id|task_id|run_id|batch_id)\s*[:=#]?\s*([a-z0-9_.-]+)",
             target,
         )
     )
     known = {_text(r.get("ref")).casefold() for r in events}
+    # An unseen structured identifier must not collapse to the only known job.
+    codes = set(
+        re.findall(
+            r"(?<![a-z0-9_-])([a-z][a-z0-9]*(?:[-_][a-z0-9]+)*[-_]\d[a-z0-9_-]*)(?![a-z0-9_-])",
+            target,
+        )
+    )
     explicit.update(
         s for s in re.findall(r"[a-z0-9_.:-]+", target) if s in known and not s.isdigit()
     )
+    if not explicit and not any(
+        _text(r.get("title")) and _text(r.get("title")).casefold() in target for r in events
+    ):
+        explicit.update(codes)
+    elif explicit:
+        prefixes = {re.split("[-_]", s)[0] for s in explicit}
+        explicit.update(s for s in codes if re.split("[-_]", s)[0] in prefixes)
     if explicit:
         events = [r for r in events if r["ref"].casefold() in explicit]
     elif family:
@@ -632,6 +721,8 @@ def lookup(records: Iterable[dict], query: str, now: Any = None) -> dict:
             r for r in events if (when := _when(r)) is not None and start <= when < start + 86400
         ]
     if ordinal:
+        if any(r.get("order_conflict") for r in events):
+            return answer("同一清單回條的順序互有矛盾，請核對案號", ambiguous=True)
         lists = [r for r in events if r.get("ordinal")]
         if (
             lists

@@ -291,6 +291,8 @@ def observe_tool(
                     "ticket",
                     "action",
                     "job_id",
+                    "run_id",
+                    "batch_id",
                     "session_id",
                     "process_id",
                     "path",
@@ -301,7 +303,7 @@ def observe_tool(
                     "background",
                     "task_id",
                 )
-                if k in args
+                if k in args and (k not in ("run_id", "batch_id") or type(args[k]) in (str, int))
             }
             if tool_name == "skill_view" and (args.get("name") or obj.get("name")):
                 timeline(
@@ -407,13 +409,26 @@ def observe_tool(
         obs = dict(
             method=method, condition=cond, outcome=outcome, time=value("time") if measured else None
         )
-        if rows:
+        if len(rows) > 1:
+            # Each item already has a distinct row in the timeline. The single
+            # observation for this call cannot inherit any one item's result.
+            obs.update(
+                job_ref="",
+                job_state="unknown",
+                job_count=len(rows),
+                acceptance="unknown",
+                outcome="多筆回條，逐案核對",
+            )
+            if measured:
+                obs["reported_outcome"] = outcome
+        elif rows:
             obs.update(
                 job_ref=rows[0].get("ref", ""),
                 job_state=rows[0].get("state", ""),
                 acceptance=rows[0].get("acceptance", "unknown"),
             )
             if measured and obs["job_state"] in (
+                "unknown",
                 "partial",
                 "queued",
                 "running",

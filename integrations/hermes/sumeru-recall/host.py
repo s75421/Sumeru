@@ -1,7 +1,6 @@
 """Hermes adapter entry point. The memory engine runs in its own interpreter."""
 
 import logging
-import re
 import time
 
 from .artifacts import observe_tool, verify_turn, worksheet
@@ -19,7 +18,7 @@ from .hooks import (
     timeline,
     turn,
 )
-from .receipts import SCHEMA, Receipts, tool
+from .receipts import SCHEMA, Receipts, answer_body, tool
 
 
 def cleanup(session_id="", turn_id="", **kwargs):
@@ -36,19 +35,9 @@ def cleanup(session_id="", turn_id="", **kwargs):
             while len(RECENT) > 256:
                 RECENT.popitem(last=False)
     if ctx and not ctx.get("omit"):
-        text = kwargs.get("assistant_response") or ctx.get("narrative", "")
-        if isinstance(text, str) and text.strip():
-            if text.startswith("須彌芥獨立驗收") and "模型原答（以實檔驗收為準）" in text:
-                text = text.split("模型原答（以實檔驗收為準）", 1)[-1].strip()
-            text = re.split(r"(?m)^須彌芥(?:查閱紀錄|原件核對|獨立驗收)", text)[0].strip()
-            if text:
-                timeline(
-                    ctx,
-                    session_id,
-                    turn_id,
-                    "assistant",
-                    body=dict(text=text[:32000], truncated=len(text) > 32000),
-                )
+        answer = answer_body(ctx, kwargs.get("assistant_response"))
+        if answer:
+            timeline(ctx, session_id, turn_id, "assistant", body=answer)
         if ctx.get("objective"):
             timeline(
                 ctx,
@@ -129,7 +118,7 @@ def register_legacy(ctx):
         "post_api_request", lambda **kw: skill_evidence._event(SimpleNamespace(**kw), True)
     )
     ctx.register_hook("transform_llm_output", finish_legacy)
-    logging.getLogger(__name__).info("Sumeru 5.0.0 registered sumeru_recall")
+    logging.getLogger(__name__).info("Sumeru 5.0.1 registered sumeru_recall")
     ctx.register_hook("post_compaction", lambda **kw: compact(receipts, **kw))
     ctx.register_hook("subagent_start", spawn_child)
     ctx.register_hook("subagent_stop", child)

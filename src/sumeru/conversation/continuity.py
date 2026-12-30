@@ -5,7 +5,7 @@ import re
 import time
 from contextlib import closing
 
-from .ledger import active_row, db, enc, history, init, push, shortcut, units, window
+from .ledger import active_row, db, digest, enc, history, init, push, shortcut, units, window
 
 
 def chunks(text, q, cap=400):
@@ -163,7 +163,9 @@ def quotes(c, scope, e, epoch, manual=False):
 def entries(c, scope):
     records = []
     for r in history(c, scope, "jobs", 180):
-        for i, j in enumerate(json.loads(r["body"])["rows"]):
+        packet = json.loads(r["body"])
+        source = digest(enc([r["root"], r["tid"], packet["call"]])) if packet.get("call") else ""
+        for i, j in enumerate(packet["rows"]):
             records.append(
                 dict(
                     j,
@@ -171,6 +173,7 @@ def entries(c, scope):
                     ts=r["at"],
                     event_id=str(r["id"]) + "." + str(i),
                     call_id=str(r["id"]),
+                    source_call=source,
                 )
             )
     return records
@@ -258,9 +261,9 @@ def job_context(c, scope, q, project=""):
         return
     return dict(
         過去工單=jobs,
-        提示="歷史紀錄不代表現況。查進度請用原工具查證，勿把查詢當重送或續作。comic_sequence 查詢用 action=status，ticket 填 ref。"
+        提示="當時進度看同案回條，驗收另計。查現況才需要另查。comic_sequence 用 action=status，ticket 填 ref。查詢不代表重送或續作。"
         if any(j.get("kind") == "comic" for j in jobs)
-        else "這是過去狀態，查現況需原工具核對。完成不代表驗收或交付。",
+        else "當時進度看同案回條，驗收另計。查現況需原工具核對。完成不代表交付。",
     )
 
 
@@ -400,6 +403,54 @@ def operate(data, user, e, manual=False):
                     dict(rows=rows, sha=e["sha"], tool=e["tool"], call=e["call"]),
                     e["call"],
                 )
+                if not i and e["call"]:
+                    # Preserve a divergent retry, without rewriting the first observation,
+                    # executing an action twice, or using the result as a new handoff.
+                    ident = digest(enc([root, e["turn"], "jobs", e["call"]]))
+                    prior = c.execute(
+                        "select body,project from agent37 where ev=?", (ident,)
+                    ).fetchone()
+                    if not prior or (prior["project"] or "") != (e.get("project") or ""):
+                        return {"rows": []}
+                    old = json.loads(prior[0]) if prior else {}
+                    packet = dict(rows=rows, sha=e["sha"], tool=e["tool"], call=e["call"])
+                    if (old.get("tool"), old.get("rows")) != (e["tool"], rows):
+                        push(c, root, e, "jobs", packet, ["retry", e["call"], digest(enc(packet))])
+
+                        # A call cannot silently change its set of subjects.
+                        def subjects(items):
+                            return {(r.get("kind"), r.get("ref"), r.get("tool")) for r in items}
+
+                        if subjects(old.get("rows", [])) != subjects(rows):
+                            for r in old.get("rows", []) + rows:
+                                r.update(
+                                    state="unknown",
+                                    label="尚待核對",
+                                    error="receipt_conflict",
+                                    acceptance="unknown",
+                                )
+                                for field in ("detail", "artifact", "title"):
+                                    r.pop(field, None)
+                            conflict = dict(packet, rows=old.get("rows", []) + rows)
+                            push(
+                                c,
+                                root,
+                                e,
+                                "jobs",
+                                conflict,
+                                ["conflict", e["call"], digest(enc(conflict))],
+                            )
+                        else:
+                            for item in rows:
+                                if item not in old.get("rows", []):
+                                    item.update(
+                                        state="unknown",
+                                        label="尚待核對",
+                                        error="receipt_conflict",
+                                        acceptance="unknown",
+                                    )
+                                    for field in ("detail", "artifact", "title"):
+                                        item.pop(field, None)
                 if i and e["tool"] == "task_handoff":
                     handoff(c, root, e, raw, i)
             return {"rows": rows}

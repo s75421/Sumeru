@@ -41,8 +41,10 @@ def sha(x):
 
 def environment():
     env = dict(os.environ)
+    env.pop("SUMERU_HERMES_PROFILE", None)
     if Path(__file__).resolve().parent.parent.name == "plugins" and LINK.is_file():
         env.update(
+            SUMERU_HERMES_PROFILE=str(PROFILE),
             SUMERU_HOME=str(BASE),
             SUMERU_MODELS=str(BASE / "standalone" / "models"),
             SUMERU_LIBRARY=str(BASE / "library"),
@@ -150,6 +152,8 @@ def run(payload):
         dump(dict(payload, data=str(DATA))).encode("utf8"),
         5 if "event" in payload or "timeline" in payload else 24,
     )
+    if packet.get("evidence_issue"):
+        LOG.warning("Sumeru evidence unavailable %s", packet["evidence_issue"])
     if packet.get("error") or packet.get("continuity_error"):
         LOG.warning("Sumeru operation incomplete %s", packet.get("error", "continuity"))
     return packet

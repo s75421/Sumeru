@@ -7,7 +7,7 @@ import threading
 import time
 
 from .artifacts import verify_turn
-from .client import LOG, dump, run
+from .client import LOG, dump, run, sha
 from .hooks import turn
 
 DESCRIPTION = "取得專案規格、交付格式、欄位要求、既有約定、過去驗收、成敗經驗及原件。依某案慣例工作而本題未完整列出要求時，先用案名查詢再製作。題內兩值比較、翻譯、改寫、擬題直接完成。現場另用即時工具。沒有資料就保留未知。"
@@ -72,6 +72,7 @@ def tool(args, **kwargs):
                 dict(
                     owner=ctx["owner"],
                     manual=True,
+                    skip_observations=bool(ctx.get("omit") or ctx.get("no_cross")),
                     timeline=dict(
                         kind="user",
                         session=kwargs.get("session_id", ""),
@@ -215,6 +216,31 @@ def refs(packet):
     return rows
 
 
+ANSWER_LIMIT = 32000
+
+
+def answer_body(record, delivered):
+    """Use only this turn's own transformation. Never infer boundaries from headings."""
+    source = record.get("_answer")
+    if not isinstance(delivered, str) or not delivered.strip():
+        if source:
+            return dict(text=source[0], truncated=source[1] > ANSWER_LIMIT)
+        delivered = record.get("narrative", "")
+    if not isinstance(delivered, str) or not delivered.strip():
+        return
+    wrapper = record.get("_wrapper")
+    if source and wrapper:
+        start, stop = wrapper["span"]
+        if (
+            0 <= start < stop <= len(delivered)
+            and stop - start == source[1]
+            and delivered.startswith(source[0], start, stop)
+            and sha(delivered) == wrapper["sha256"]
+        ):
+            return dict(text=source[0], truncated=source[1] > ANSWER_LIMIT, wrapper=wrapper)
+    return dict(text=delivered[:ANSWER_LIMIT], truncated=len(delivered) > ANSWER_LIMIT)
+
+
 class Receipts:
     def __init__(self):
         self.entries = collections.OrderedDict()
@@ -253,6 +279,24 @@ class Receipts:
         if not isinstance(response_text, str) or not response_text.strip():
             return
         rec = turn(session_id=session_id, turn_id=turn_id)
+        start, stop = 0, len(response_text)
+        if rec and not rec.get("omit"):
+            previous = rec.pop("_wrapper", None)
+            # The host may pass our rendered value back through the same hook.
+            if previous and "_answer" in rec and sha(response_text) == previous["sha256"]:
+                start, stop = previous["span"]
+                rec["_wrapper"] = previous
+            else:
+                rec["_answer"] = (response_text[:ANSWER_LIMIT], stop)
+
+        def wrapped(prefix="", suffix=""):
+            result = prefix + response_text + suffix
+            if rec and not rec.get("omit"):
+                rec["_wrapper"] = dict(
+                    sha256=sha(result), span=[len(prefix) + start, len(prefix) + stop]
+                )
+            return result
+
         if rec:
             if rec.get("model") != kw.get("model"):
                 rec["model"] = ""
@@ -278,7 +322,7 @@ class Receipts:
                     and not rec.get("delivery")
                     and not rec.get("watch")
                 ):
-                    return response_text + "\n\n" + checked["note"]
+                    return wrapped(suffix="\n\n" + checked["note"])
             except Exception as exc:
                 LOG.warning("Sumeru response check unavailable %s", type(exc).__name__)
         objective = verify_turn(rec, session_id, turn_id)
@@ -297,19 +341,19 @@ class Receipts:
         ):
             if rows or missing:
                 objective += "\n" + footer
-            return objective + "\n\n模型原答（以實檔驗收為準）\n" + response_text
+            return wrapped(prefix=objective + "\n\n模型原答（以實檔驗收為準）\n")
         base = response_text
         if not rows and objective:
             if re.search(r"(?:原件(?:編號)?|sid)\s*[#：:]?\s*\d+", base, re.I):
                 objective += "\n須彌芥查閱紀錄　本輪沒有對應的查閱憑據，正文引用未核對。"
-            return base + "\n\n" + objective
+            return wrapped(suffix="\n\n" + objective)
         if not rows:
             if re.search(
                 r"(?:原件(?:編號)?\s*#\d+|須彌芥\s*3\.[123].{0,18}原件\s*#\d+)", response_text
             ):
-                return response_text + "\n\n須彌芥查閱紀錄　本回合沒有對應查詢回條，編號尚未核對。"
+                return wrapped(suffix="\n\n須彌芥查閱紀錄　本回合沒有對應查詢回條，編號尚未核對。")
             return
         if objective:
-            return response_text + "\n\n" + footer + "\n" + objective
+            return wrapped(suffix="\n\n" + footer + "\n" + objective)
         if footer not in response_text:
-            return response_text + "\n\n" + footer
+            return wrapped(suffix="\n\n" + footer)

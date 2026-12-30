@@ -6,13 +6,17 @@
 
 > Compatibility guidance for 4.7. Keep the old patch off 5.0 installations. **Running Hermes with LCM, Chronicle or other memory plugins?** Some setups can repeat writes after compaction or break JSON automation by adding text. Test on a copy first. [Check versions, diagnostics, optional fixes and rollback](docs/hermes-compatibility.en.md)
 
-[Interactive guide](https://s75421.github.io/Sumeru/#en/0) · [Download 5.0.0](https://github.com/s75421/Sumeru/releases/tag/v5.0.0) · [Tests and release notes](docs/5.0.en.md) · [Licensing](NOTICE.md)
+[Interactive guide](https://s75421.github.io/Sumeru/#en/0) · [Download 5.0.1](https://github.com/s75421/Sumeru/releases/tag/v5.0.1) · [Tests and release notes](docs/5.0.en.md) · [Licensing](NOTICE.md)
+
+**5.0.1 · Which attempt actually failed?** A recalled completion claim can now come with the failure notice for the same attempt and a later correction. Sumeru keeps retries separate. Earlier approval grants no new permission.
+
+> Back up data, disconnect the old Hermes integration, close the old app and uninstall it. Reinstall in the same folder to reuse retained data, reconnect one adapter and restart Hermes. A new folder requires manual migration.
 
 Sumeru is an independent local memory store. Search records yourself, call the Python API or let Hermes retrieve evidence during a conversation. The SQLite core works offline without a GPU or language model. Keep your database and reconnect your tools when you change models.
 
-> 5.0.0 Windows preview. The desktop and language rules focus on Traditional Chinese. An open-source license has yet to be chosen. The Windows installer is self-signed by the project.
+> 5.0.1 Windows preview. The desktop and language rules focus on Traditional Chinese. An open-source license has yet to be chosen. The Windows installer is self-signed by the project.
 
-[Windows setup](https://github.com/s75421/Sumeru/releases/download/v5.0.0/Sumeru-5.0.0-Setup-x64.exe) · [Earlier video guide](https://s75421.github.io/Sumeru/Sumeru-en.mp4) · [Historical 4.7 results](docs/4.7.md) · [Report a problem](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
+[Windows setup](https://github.com/s75421/Sumeru/releases/download/v5.0.1/Sumeru-5.0.1-Setup-x64.exe) · [Earlier video guide](https://s75421.github.io/Sumeru/Sumeru-en.mp4) · [Historical 4.7 results](docs/4.7.md) · [Report a problem](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
 
 ## New in 5.0 · Follow a quote back to the conversation
 
@@ -101,7 +105,7 @@ Without the cancellation, an obsolete number can look current. An extra sheet wi
 
 ### Windows x64
 
-[Download the Windows x64 installer](https://github.com/s75421/Sumeru/releases/download/v5.0.0/Sumeru-5.0.0-Setup-x64.exe) · [Checksum (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v5.0.0/Sumeru-5.0.0-SHA256.txt)
+[Download the Windows x64 installer](https://github.com/s75421/Sumeru/releases/download/v5.0.1/Sumeru-5.0.1-Setup-x64.exe) · [Checksum (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v5.0.1/Sumeru-5.0.1-SHA256.txt)
 
 Windows 10/11 x64 setup includes Python. The installer and first-run page are trilingual. Other desktop tabs use Traditional Chinese.
 
@@ -118,10 +122,10 @@ Signing certificate SHA-256 (DER)　`BCDD8E53DFAB43E13D34F972C65F65E1143A3137931
 Use an empty test folder and a Python 3.11 or 3.12 virtual environment. SQLite needs FTS5, the trigram tokenizer and JSON support.
 
 - **Desktop or terminal**　Download the wheel and run the commands below in its folder. For the desktop interface, install Tk and run `python -m sumeru gui`.
-- **Hermes or tests**　Extract `Sumeru-5.0.0-source.zip`, enter `Sumeru` and replace the first command with `python -m pip install .`. Building from source may require downloads.
+- **Hermes or tests**　Extract `Sumeru-5.0.1-source.zip`, enter `Sumeru` and replace the first command with `python -m pip install .`. Building from source may require downloads.
 
 ```sh
-python -m pip install ./sumeru_external_memory-5.0.0-py3-none-any.whl
+python -m pip install ./sumeru_external_memory-5.0.1-py3-none-any.whl
 python -m sumeru demo
 ```
 

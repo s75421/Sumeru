@@ -1,4 +1,4 @@
-"""Only project unambiguous whole declarations. Never truncate a multi-clause utterance to a fact."""
+"""Assert only whole declarations. Literal path spans in mixed messages stay unconfirmed."""
 
 import re
 
@@ -13,6 +13,47 @@ ASSIGN = re.compile(
     + FIELD
     + r")\s*(?:是|為|[：:]|改成|改為|改用|換成)\s*([\w./+\-]{1,64})"
 )
+
+LOCATION = ("位置", "路徑", "檔案")
+PATH_START = re.compile(r"(?:[A-Za-z]:[\\/]|\\\\|\.{1,2}[\\/]|~/|(?<![A-Za-z0-9_/])/)")
+PATH_FIELD = re.compile(r"(位置|路徑|檔案)\s*(?:改成|改為|位於|在|是|為)?\s*[:：=]?\s*")
+PATH_END = re.compile(
+    r"""[^\s，,、。；;！？!?「」『』“”"'\x60<>]+(?=\s*(?:$|[，,、。；;！？!?\n]))"""
+)
+QUOTES = dict(zip("「『“\"'\x60", "」』”\"'\x60"))
+
+
+def candidates(text, msg, fields):
+    """Keep paths verbatim. Skip ambiguous boundaries instead of projecting a whole command."""
+    paths = []
+    has_path = any(f in LOCATION for f in fields) and PATH_START.search(text)
+    if has_path:
+        for match in PATH_FIELD.finditer(text):
+            if match[1] not in fields or (paths and match.start() < paths[-1]["hi"]):
+                continue
+            lo = match.end()
+            close = QUOTES.get(text[lo : lo + 1])
+            lo += bool(close)
+            if not PATH_START.match(text, lo):
+                continue
+            if close:
+                hi = text.find(close, lo)
+                if hi < 0 or "\n" in text[lo:hi]:
+                    continue
+            else:
+                token = PATH_END.match(text, lo)
+                if not token:
+                    continue
+                hi = token.end()
+            paths.append(dict(field=match[1], op="待確認", value=text[lo:hi], lo=lo, hi=hi))
+            if len(paths) == 16:
+                break
+    rest = [
+        dict(field=f, op="待確認", value=msg, lo=0, hi=len(text))
+        for f in fields
+        if not (has_path and f in LOCATION)
+    ]
+    return (paths + rest)[:16]
 
 
 def body(text):
@@ -42,7 +83,7 @@ def simple(text):
 
 
 def project(m, text, proposed, project, subject, actor, session, sid, seen):
-    # No inference of who is right. Preserve the whole source on every automatic row.
+    # No inference of who is right. The original remains available by source id.
     statement = simple(text)
     msg = body(text)
     if statement:
@@ -80,9 +121,7 @@ def project(m, text, proposed, project, subject, actor, session, sid, seen):
             fields = list(m.db.execute("select distinct field from fact where sid=?", (prior[0],)))
             if len(fields) == 1 and (not mentioned or mentioned == {fields[0][0]}):
                 m.db.execute("insert or ignore into link values(?,?,'接續待核')", (sid, prior[0]))
-                return [
-                    dict(field=fields[0][0], op="待確認", value=msg, lo=0, hi=len(text))
-                ], "followup"
+                return candidates(text, msg, [fields[0][0]]), "followup"
     names = list(
         dict.fromkeys(
             [canonical(k) for k in re.findall(FIELD, msg)]
@@ -91,9 +130,7 @@ def project(m, text, proposed, project, subject, actor, session, sid, seen):
     )
     if not msg or not names or len(msg) > 4096:
         return [], "original"
-    return [
-        dict(field=f, op="待確認", value=msg, lo=0, hi=len(text)) for f in names[:16]
-    ], "candidate"
+    return candidates(text, msg, names[:16]), "candidate"
 
 
 def affected(m, sid, valid, known):

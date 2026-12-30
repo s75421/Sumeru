@@ -318,6 +318,7 @@ def pre(
         created=time.monotonic(),
         owner=user,
         q=user_message,
+        no_cross=not sender_id and str(platform).lower() not in ("cli", "desktop", "tui"),
         omit=True,
         cache={},
         scope={},
