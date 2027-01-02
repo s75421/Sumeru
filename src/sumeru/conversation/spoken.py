@@ -167,7 +167,7 @@ def match(q, items):
                 return enrich(q, matching, scores)
 
         # A concrete topic with no correspondence must not fall back to a recent unrelated quote.
-        nouns = r"模型|機種|照片|影片|顯卡|軟體|儲存|電腦|資料夾|路徑|偏好|報表|設備|引擎|檔案|負責人|早餐|電話|地點|會議|配樂|桌面|漫畫|影片|版本|角色|圖檔|地址|時間|密碼|遊戲|餐廳|顏色|費用|專案|預算|廠商|地圖|印表機"
+        nouns = r"模型|機種|照片|影片|顯卡|軟體|儲存|電腦|資料夾|路徑|偏好|報表|設備|引擎|檔案|負責人|早餐|電話|地點|會議|配樂|桌面|影片|版本|角色|圖檔|地址|時間|密碼|遊戲|餐廳|顏色|費用|專案|預算|廠商|地圖|印表機"
         if (t or re.search(nouns, q)) and best == 0:
             return []
         if best == 0 and not re.search(

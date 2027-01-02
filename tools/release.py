@@ -14,6 +14,10 @@ MANIFEST = "release-files.txt"
 NEEDED = {
     "pyproject.toml",
     "src/sumeru5/hermes.py",
+    "src/sumeru/conversation/receipt504.py",
+    "src/sumeru/conversation/delivery503.py",
+    "integrations/hermes/sumeru-recall/passive506.py",
+    "src/sumeru5/capture.py",
     "src/sumeru/conversation/notices.py",
     "src/sumeru/conversation/counterevidence.py",
     "src/sumeru/context/workscope.py",

@@ -4,19 +4,21 @@
 
 **把原话保存在模型外，用一小段有出处的记忆，把事情接着做下去。**
 
-> 4.7 旧版兼容性指南。请勿将旧补丁包用于 5.0。 **Hermes 还装了 LCM、Chronicle 或其他记忆插件吗？** 在部分组合下，压缩后可能重复写入，回复中追加文字也可能导致 JSON 自动化失败。请先用副本对比。 [查看适用版本、检查方法、可选补丁包和还原步骤](docs/hermes-compatibility.zh-Hans.md)
+> 4.7 旧版兼容性指南。请勿将旧补丁包用于 5.1。 **Hermes 还装了 LCM、Chronicle 或其他记忆插件吗？** 在部分组合下，压缩后可能重复写入，回复中追加文字也可能导致 JSON 自动化失败。请先用副本对比。 [查看适用版本、检查方法、可选补丁包和还原步骤](docs/hermes-compatibility.zh-Hans.md)
 
-[互动导览](https://s75421.github.io/Sumeru/#zh-Hans/0) · [下载 5.0.1](https://github.com/s75421/Sumeru/releases/tag/v5.0.1) · [实测与版本说明](docs/5.0.zh-Hans.md) · [许可说明](NOTICE.md)
+[互动导览](https://s75421.github.io/Sumeru/#zh-Hans/0) · [下载 5.1.0](https://github.com/s75421/Sumeru/releases/tag/v5.1.0) · [实测与版本说明](docs/5.1.zh-Hans.md) · [许可说明](NOTICE.md)
 
-**5.0.1 · 同一张工单重试过，哪一次真的失败？** 查到“已完成”时，现在能一起看到同一次派工的失败通知和你后来的更正。不同尝试分开核对，旧批准不会自动变成新的授权。
+**5.1.0 · 同一份回执说安排了 3 件、完成了 4 件。能交接吗？** 须弥芥会指出数字冲突，保留原始依据。即使工具自称完成，这批任务的进度仍待确认。
+
+全新安装从空白记忆库开始。是否接入 Hermes、开启额外的全文记录都由你决定。 [研究历程与局限](docs/5.1.zh-Hans.md)
 
 > 先备份 data，断开旧版 Hermes 接入，关闭旧版并卸载程序。重新安装到原位置可沿用保留的数据，再接入单个插件并重启 Hermes。更换目录不会自动迁移。
 
 须弥芥是独立的本地外部记忆系统。你可以自己查、用 Python 接入其他工具，或让 Hermes 在对话中找回原文。数据保存在 SQLite，核心可离线使用，无需显卡或语言模型。更换模型时，保留数据库和查询接口即可沿用记录。
 
-> 5.0.1 Windows 预览版。桌面和口语规则以繁体中文为主。Windows 安装文件由项目自签。开源许可证待定。
+> 5.1.0 Windows 预览版。桌面和口语规则以繁体中文为主。Windows 安装文件由项目自签。开源许可证待定。
 
-[安装 Windows 版](https://github.com/s75421/Sumeru/releases/download/v5.0.1/Sumeru-5.0.1-Setup-x64.exe) · [旧版操作短片](https://s75421.github.io/Sumeru/Sumeru-zh-Hans.mp4) · [4.7 旧版对照](docs/4.7.md) · [使用反馈](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
+[安装 Windows 版](https://github.com/s75421/Sumeru/releases/download/v5.1.0/Sumeru-5.1.0-Setup-x64.exe) · [旧版操作短片](https://s75421.github.io/Sumeru/Sumeru-zh-Hans.mp4) · [4.7 旧版对照](docs/4.7.md) · [使用反馈](https://github.com/s75421/Sumeru/issues/new?template=trial.yml)
 
 ## 5.0 新增可回查原话的工作记录
 
@@ -26,7 +28,7 @@
 - **接入 Hermes**　新记录功能默认关闭。先确认数据目录，再用 `python -m sumeru5.hermes --enable` 开启。现有的 `sumeru_recall` 可以按原话搜索、按编号查来源、查看上下文或核对表格。
 - **自己控制**　开启后可能保存新对话原文。暂停沿用原有设置，`--disable` 可停止收录，已有记录会保留。公开软件包不会自行安装 Codex 监控程序或导入旧聊天。
 
-[5.0 设置、示例与合成数据测试](docs/5.0.zh-Hans.md) · [4.7 旧版 Hermes 和千问 4 实测](docs/4.7.md)。5.0 暂无同等规模的模型实测。
+[5.0 设置、示例与合成数据测试](docs/5.0.zh-Hans.md) · [4.7 旧版 Hermes 和千问 4 实测](docs/4.7.md)
 
 ### 说「已存」后，文件真的改了吗？
 
@@ -105,7 +107,7 @@
 
 ### Windows x64
 
-[下载 Windows x64 安装向导](https://github.com/s75421/Sumeru/releases/download/v5.0.1/Sumeru-5.0.1-Setup-x64.exe) · [校验码 (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v5.0.1/Sumeru-5.0.1-SHA256.txt)
+[下载 Windows x64 安装向导](https://github.com/s75421/Sumeru/releases/download/v5.1.0/Sumeru-5.1.0-Setup-x64.exe) · [校验码 (SHA-256)](https://github.com/s75421/Sumeru/releases/download/v5.1.0/Sumeru-5.1.0-SHA256.txt)
 
 Windows 10／11 x64 安装包包含 Python。安装程序和入门页提供三种语言，其他桌面页面主要使用繁体中文。
 
@@ -122,10 +124,10 @@ Windows 10／11 x64 安装包包含 Python。安装程序和入门页提供三�
 在空白测试文件夹中，使用独立的 Python 3.11 或 3.12 环境。SQLite 需要支持 FTS5、trigram 和 JSON。
 
 - **自己使用**　下载 `.whl`，在下载目录运行下方命令。桌面界面另需 Tk，可用 `python -m sumeru gui` 打开。
-- **接入 Hermes 或复测**　下载 `Sumeru-5.0.1-source.zip`，解压进入 `Sumeru`，将第一行换成 `python -m pip install .`。安装构建工具可能需要联网。
+- **接入 Hermes 或复测**　下载 `Sumeru-5.1.0-source.zip`，解压进入 `Sumeru`，将第一行换成 `python -m pip install .`。安装构建工具可能需要联网。
 
 ```sh
-python -m pip install ./sumeru_external_memory-5.0.1-py3-none-any.whl
+python -m pip install ./sumeru_external_memory-5.1.0-py3-none-any.whl
 python -m sumeru demo
 ```
 

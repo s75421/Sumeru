@@ -3,7 +3,6 @@
 import argparse
 import json
 import os
-import re
 import sqlite3
 import sys
 import threading
@@ -13,7 +12,8 @@ from pathlib import Path
 
 from . import Journal, __version__, digest, scope, work
 from . import observer as obs
-from .journal import BASE, fold, jsonline, stamp
+from .journal import BASE, BINDINGS, fold, jsonline, stamp
+from .life503 import MAX_FILES
 
 
 def wire(x, key=""):
@@ -47,10 +47,32 @@ def parse():
         x = subs.add_parser(name)
         if name == "export":
             x.add_argument("--at")
+    for name in ("health", "facets", "maintain"):
+        subs.add_parser(name)
+    x = subs.add_parser("catalog")
+    for key in ("role", "origin", "context", "form", "state", "evidence", "kind", "at", "before"):
+        x.add_argument("--" + key)
+    x.add_argument("--history", action="store_true")
+    x.add_argument("--limit", type=int, default=10)
     x = subs.add_parser("note")
     x.add_argument("topic")
     x.add_argument("text")
     x.add_argument("--shared", action="store_true")
+    x.add_argument(
+        "--lesson",
+        action="store_true",
+        help="Independent engineering reference, never a continuation target",
+    )
+    x.add_argument("--expires-at", help="ISO-8601 with explicit time zone")
+    x.add_argument(
+        "--depends-on", action="append", default=[], help="Required local evidence ID, up to 8"
+    )
+    x = subs.add_parser(
+        "metabolism", help="Bounded, non-mutating inspection of this project's recent entries"
+    )
+    x.add_argument("--limit", type=int, default=64)
+    x.add_argument("--at")
+    x.add_argument("--before")
     for name in ("trace", "episode", "tables", "chain", "forget"):
         x = subs.add_parser(name)
         x.add_argument("sid", type=int)
@@ -58,6 +80,8 @@ def parse():
             x.add_argument("--at")
     x = subs.add_parser("recall")
     x.add_argument("query")
+    for k in BINDINGS:
+        x.add_argument("--" + k, help="Require exact recorded " + k + " on each hit")
     x.add_argument(
         "--intent",
         default="search",
@@ -74,6 +98,16 @@ def parse():
     x = subs.add_parser("work")
     x.add_argument("tool")
     x.add_argument("--at")
+    x = subs.add_parser(
+        "revision", help="Project field registry. One explicit JSON request on stdin."
+    )
+    x.add_argument("action", choices=("begin", "observe", "get", "impact"))
+    x = subs.add_parser(
+        "proof", help="Project-local evidence only. Read one JSON object from stdin."
+    )
+    x.add_argument(
+        "action", choices=("read", "audit", "withdraw", "file", "verify", "limits", "blind")
+    )
     for name in ("ingest", "project", "check", "cite", "correct"):
         x = subs.add_parser(name, help="JSON request on standard input")
     return p.parse_args()
@@ -86,7 +120,35 @@ def project(db, data):
     ids = data["ids"]
     if not ids or len(ids) > 512:
         raise ValueError("specify evidence ids")
-    rows = [db.trace(int(x), at=at) for x in dict.fromkeys(ids)]
+    rows = []
+    problems = []
+    cutoff = db.cutoff(at)
+    # Claims must still have usable sources. A historical witness can always
+    # be inspected via trace. Do not publish a partial answer as a valid one.
+    with db.projection(live=True):
+        for x in dict.fromkeys(ids):
+            rid = db.local_id(x)
+            row = db.db.execute(
+                "SELECT * FROM event WHERE id=? AND id<=?", (rid, cutoff)
+            ).fetchone()
+            if row is None:
+                raise LookupError("no such evidence at snapshot")
+            reason = db.life_reason(row, cutoff)
+            if not reason and db._verified_meta(row).get("life") == "lesson":
+                reason = "lesson"
+            if reason:
+                problems.append(dict(event_id=str(x), reason=reason))
+            else:
+                rows.append(db._view(row, full=True))
+        if problems:
+            return dict(
+                snapshot=at,
+                rows=[],
+                markdown="",
+                check=dict(ok=False, errors=problems),
+                basis="inactive_or_unverified_sources",
+                eligible_for_automatic_action=False,
+            )
     if any(
         r["kind"] not in ("source", "observation", "tool_result", "result")
         or r["coverage"] not in ("full", "text", "visible_output")
@@ -96,11 +158,38 @@ def project(db, data):
     events = [(str(r["sid"]), r["text"]) for r in rows]
     issues = []
     observed = []
-    for sid, text in events:
+    objects = {}
+    conflicts = []
+    for (sid, text), source in zip(events, rows):
         obsrows = facts.extract(sid, text, issues=issues)
         if not obsrows:
             issues.append(dict(event_id=sid, reason="unreadable_source"))
+        for fact in obsrows:
+            # A receipt may contain several runs if the enclosing event is
+            # unbound. Never override an explicit event binding with prose.
+            mismatch = [
+                k for k in ("scope", "version", "run") if source.get(k) and source[k] != fact[k]
+            ]
+            if mismatch:
+                conflicts.append(
+                    dict(event_id=sid, reason="source_binding_mismatch", fields=mismatch)
+                )
+                break
+            key = tuple(fact[k] for k in facts.KEY)
+            obj = source.get("object")
+            if obj and objects.setdefault(key, obj) != obj:
+                conflicts.append(dict(event_id=sid, reason="ambiguous_objects"))
+                break
         observed.extend(obsrows)
+    if conflicts:
+        return dict(
+            snapshot=at,
+            rows=[],
+            markdown="",
+            check=dict(ok=False, errors=conflicts),
+            basis="ambiguous_source_bindings",
+            eligible_for_automatic_action=False,
+        )
     requests = data.get("requests")
     resolved = facts.resolve(observed, requests)
     claims = data.get("claims", resolved)
@@ -163,7 +252,11 @@ def main(script, legacy=None):
             pass
         return {}
 
-    def search(
+    def search(db, *args, **kw):
+        with db.projection(live=not kw.get("at") and not kw.get("history")):
+            return projected_search(db, *args, **kw)
+
+    def projected_search(
         db,
         q,
         *,
@@ -177,6 +270,7 @@ def main(script, legacy=None):
         role=None,
         history=False,
         limit=3,
+        bindings=None,
     ):
         if intent not in ("search", "continue") or obs.private(q):
             return dict(hits=[], use="withheld")
@@ -194,38 +288,78 @@ def main(script, legacy=None):
                 exclude = (thread, turn)
             elif not mark and mode == "recall":
                 exclude = db.recent_turn(thread)
-        hits = db.lookup(
-            q,
-            at=frozen,
-            limit=limit,
-            exclude=exclude,
-            intent=intent,
-            refs=refs,
-            role=role,
-            history=history,
-        )
+        partial = []
+        # Prioritize an exact subject before the bounded probe budget is spent on old candidates.
+        if not history:
+            db.life.text_reason(q[:4096])
+        # A structured lookup never broadens into unbound neighbours, live
+        # work hints, a different evidence store, or the legacy connector.
+        enrich = intent == "search" and not history and not bindings
+        if enrich:
+            from .assist import retrieve
+
+            hits, partial, shadow = retrieve(
+                db,
+                q,
+                thread=None if at else thread,
+                at=frozen,
+                exclude=exclude,
+                quick=mode == "hook",
+                role=role,
+                limit=limit,
+            )
+        else:
+            hits = db.lookup(
+                q,
+                at=frozen,
+                limit=limit,
+                exclude=exclude,
+                intent=intent,
+                refs=refs,
+                role=role,
+                history=history,
+                bindings=bindings,
+            )
         # A literal mixed identifier can locate an object across sentences.
         # Require one unique source. Never promote such a hint to a command.
         if not hits and mode == "hook" and intent == "search":
-            anchors = re.findall(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", fold(q[:4096]))
+            from .discovery import compatible, identifiers
+
+            codes = identifiers(q[:4096])
+            anchors = sorted(codes)
             anchors = [
                 s
                 for s in dict.fromkeys(anchors)
-                if 6 <= len(s) <= 64 and any(c.isdigit() for c in s)
+                if 6 <= len(s) <= 64 and any(c.isdigit() for c in s) and any(c.isalpha() for c in s)
             ]
             for name in anchors[:3]:
                 rows = db.lookup(
-                    name, at=frozen, exclude=exclude, limit=2, titles=False, role="user"
+                    name,
+                    at=frozen,
+                    exclude=exclude,
+                    limit=2,
+                    titles=False,
+                    role="user",
+                    max_scan=96,
                 )
-                if len(rows) == 1 and re.search(
-                    r"(?<![a-z0-9])" + re.escape(name) + r"(?![a-z0-9])", fold(rows[0]["excerpt"])
+                if (
+                    len(rows) == 1
+                    and rows[0]["coverage"] not in ("summary", "metadata", "gap")
+                    and compatible(codes, fold(rows[0]["excerpt"]))
                 ):
                     hits = rows
                     break
         # A snapshot never mixes in the current contents of a different archive.
-        if legacy and not (at or history or role) and intent == "search" and len(hits) < limit:
+        if (
+            legacy
+            and not (at or history or role or bindings)
+            and intent == "search"
+            and len(hits) < limit
+        ):
             old = legacy.snapshot_lookup(db.project, q)
             for item in old:
+                if db._screen(item.get("excerpt")) or db._screen(item.get("topic")):
+                    continue
                 if any(
                     h["kind"] == "note" and fold(h["topic"]) == fold(item["topic"]) for h in hits
                 ):
@@ -242,29 +376,122 @@ def main(script, legacy=None):
                 hits.append(item)
                 if len(hits) >= limit:
                     break
+        evidence = []
+        clues = []
+        tips = []
         if mode == "recall":
+            from . import catalog
+
+            known = {str(h["sid"]) for h in hits}
+            ambiguous = enrich and len(fold(q)) <= 2 and len({h.get("session") for h in hits}) > 1
+            if enrich and not role and exclude and hits and work.relevant(db, exclude, q):
+                tips = work.aligned(
+                    db,
+                    [
+                        h
+                        for h in hits[:3]
+                        if h["sid"] >= BASE
+                        and h["kind"]
+                        in ("user", "assistant", "tool", "tool_call", "result", "tool_result")
+                    ],
+                    exclude,
+                    db.cutoff(frozen),
+                    refs=True,
+                )
+                if len(tips) > 1 or any(h.get("other_matching_records") for h in hits):
+                    for tip in tips:
+                        tip["alternatives_present"] = True
+            hits = [
+                catalog.describe(db, h, at=frozen)
+                if h["sid"] >= BASE
+                else dict(h, guide="歷史交接摘要。請另查原件。")
+                for h in hits
+            ]
             for h in hits:
                 if h["sid"] >= BASE:
                     h["sid"] = str(h["sid"])
                     h["hint"] = "episode / trace / tables"
-                    if h["kind"] in {"user", "assistant"} and not role:
-                        h["followups"] = db.followups(h["sid"], at=frozen, exclude=exclude)
+                    if (
+                        h["kind"] in {"user", "assistant"}
+                        and not role
+                        and not bindings
+                        and h["coverage"] not in ("summary", "metadata", "gap")
+                    ):
+                        following = db.followups(h["sid"], at=frozen, exclude=exclude)
+                        h["followups"] = []
+                        for f in following:
+                            if enrich and (
+                                str(f["sid"]) in known
+                                or (
+                                    f["kind"] == "assistant"
+                                    and f["truncated"]
+                                    and len(following) > 1
+                                    and any(x["kind"] == "user" for x in following)
+                                )
+                            ):
+                                continue
+                            if ambiguous and db.trace(f["sid"], at=frozen)["turn"] != h["turn"]:
+                                continue
+                            if enrich and not f["truncated"]:
+                                known.add(str(f["sid"]))
+                            h["followups"].append(f)
                         h["neighbours"] = db.neighbours(h["sid"], at=frozen, exclude=exclude)
-        tips = work.current(db, thread, at=frozen) if mode == "recall" and thread and not at else []
-        clues = (
-            db.clues(q, at=frozen, exclude=exclude, role=role)
-            if not hits and intent == "search" and mode == "recall"
-            else []
-        )
-        return dict(
+            if enrich:
+                from .assist import prepare
+
+                clues, evidence = prepare(
+                    db, hits, partial, shadow, q, at=frozen, exclude=exclude, role=role, limit=limit
+                )
+                known.update(str(f["sid"]) for f in evidence if not f["truncated"])
+                for tip in tips:
+                    if str(tip["response"]) in known:
+                        for k in ("sid", "kind", "excerpt", "chars", "truncated"):
+                            tip.pop(k)
+        if not hits and not clues and enrich and mode == "recall" and not fold(q).isascii():
+            clues = db.clues(q, at=frozen, exclude=exclude, role=role, limit=min(limit, 3))
+        if (
+            not (hits or clues or role or at)
+            and enrich
+            and mode == "recall"
+            and exclude
+            and limit <= 3
+        ):
+            tips = work.live_reference(db, exclude, db.cutoff(frozen), q)
+        packet = dict(
             hits=hits,
             snapshot=frozen,
             use="candidates_only",
             work_refs=tips,
             clues=clues,
+            evidence=evidence,
+            scope_of_evidence="verbatim_only; proximity_does_not_establish_motive_or_correction",
             snapshot_scope="5.0 only",
             version=__version__,
         )
+        if bindings:
+            packet["matched_bindings"] = list(bindings)
+        if at and intent == "search":
+            packet["history_only"] = True
+        if (
+            mode == "recall"
+            and not (role or at or history or refs or bindings)
+            and intent == "search"
+        ):
+            try:
+                from .proof_local import recall as verified_fields
+
+                note = verified_fields(home, db.project, q)
+                if note:
+                    packet["field_evidence"] = note
+            except Exception:
+                packet["field_evidence_unavailable"] = True
+        if getattr(db, "life_partial", False) or db.life.probes >= MAX_FILES:
+            packet["life_partial"] = True
+        if history:
+            packet["history_only"] = True
+        if any(h.get("life") == "lesson" for h in hits):
+            packet["lesson_scope"] = "工程經驗供核對，不能視為待辦、現況或續作授權。"
+        return packet
 
     if len(sys.argv) > 1 and sys.argv[1] == "hook":
         timer = threading.Timer(1.65, lambda: os._exit(0))
@@ -299,6 +526,24 @@ def main(script, legacy=None):
                             ).fetchone()
                         ):
                             turn = current[1]
+                        elif not current:
+                            # A completed cursor may lead the hook by one write. A recent identical
+                            # tail is ambiguous, so do not use it as its own independent support.
+                            state = db.cursor(session)
+                            if state and state["reader"].get("completed"):
+                                last = db.db.execute(
+                                    """SELECT turn,kind,sha,seen FROM event INDEXED BY stream
+                                    WHERE session=? AND id<=? ORDER BY id DESC LIMIT 1""",
+                                    (session, db.cutoff(frozen)),
+                                ).fetchone()
+                                if (
+                                    last
+                                    and last["kind"] == "user"
+                                    and last["turn"]
+                                    and last["sha"] == digest(prompt)
+                                    and 0 <= time.time_ns() // 1000 - last["seen"] <= 10_000_000
+                                ):
+                                    turn = last["turn"]
                     obs.save(
                         marker_file(session),
                         dict(
@@ -332,6 +577,15 @@ def main(script, legacy=None):
             if legacy:
                 legacy.receipt("hook", "ok", len(found))
             marker = "SUMERU_CHECKED " + (",".join(str(x["sid"]) for x in found) or "0")
+            if not obs.private(prompt) and not paused():
+                try:
+                    from .proof_local import recall as verified_fields
+
+                    note = verified_fields(home, key, prompt)
+                    if note:
+                        marker += "\nSUMERU_FIELD_EVIDENCE " + jsonline(note)
+                except Exception:
+                    pass
             return dict(
                 hookSpecificOutput=dict(hookEventName="UserPromptSubmit", additionalContext=marker)
             )
@@ -384,25 +638,93 @@ def main(script, legacy=None):
             result["since"] = obs.load(obs.key_path(home))["since"]
             if (home / "observer.json").exists():
                 result["observer"] = obs.load(home / "observer.json")
+        result["maintenance_enabled"] = (home / "maintenance-config.json").is_file() and not (
+            home / "maintenance-off"
+        ).exists()
         return result
     if paused():
         return dict(status="paused", hits=[])
     thread = os.environ.get("CODEX_THREAD_ID", "")
+    if a.op == "revision":
+        from .ports505 import client
+        from .revision505 import Ledger, unpack
+
+        project_key = scope(os.getcwd())
+
+        def hidden():
+            if paused() or last_marker(thread, project_key).get("private"):
+                return True
+            if thread:
+                with Journal(home / "projects", project_key, reader=True, timeout=0.055) as guard:
+                    state = guard.cursor(thread)
+                    if state and state.get("blocked"):
+                        return True
+            return False
+
+        if hidden():
+            return dict(status="withheld")
+        data = unpack(sys.stdin.buffer.read(16385))
+        if (
+            isinstance(data, dict)
+            and isinstance(data.get("value"), str)
+            and obs.private(data["value"])
+        ):
+            return dict(status="withheld")
+        result = client(Ledger(home, project_key, hidden), a.action, data)
+        return dict(status="withheld") if hidden() else result
+    if a.op == "proof":
+        from .proof_bank import Bank, decode
+        from .proof_local import dispatch
+
+        project_key = scope(os.getcwd())
+        raw = sys.stdin.buffer.read(16385)
+        if len(raw) > 16384 or last_marker(thread, project_key).get("private"):
+            return dict(status="withheld")
+        data = decode(raw)
+        if obs.private(jsonline(data)) or paused():
+            return dict(status="withheld")
+        return dict(status="ok", **dispatch(Bank(home, project_key), a.action, data, os.getcwd()))
     if a.op == "note":
         project_key = scope(os.getcwd())
-        if obs.private(a.text) or last_marker(thread, project_key).get("private"):
-            return dict(status="withheld")
+        if obs.private(a.text):
+            return dict(status="withheld", reason="private_note")
+        if last_marker(thread, project_key).get("private"):
+            return dict(status="withheld", reason="private_prompt")
         if thread:
             with Journal(home / "projects", project_key) as check_db:
                 prior = check_db.cursor(thread)
                 if prior and prior.get("blocked"):
-                    return dict(status="withheld")
+                    return dict(status="withheld", reason=obs.blocked_reason(prior))
     if a.op == "note" and a.shared:
+        if a.lesson or a.expires_at is not None or a.depends_on:
+            raise ValueError("lifetime metadata is project-local")
         if not legacy:
             raise ValueError("shared handoffs require legacy connector")
         with legacy.vault() as mem:
             return legacy.note(mem, os.getcwd(), a.topic, a.text, shared=True)
+    if a.op == "facets":
+        from .catalog import facets
+
+        return dict(status="ok", schema=1, filters=facets())
+    if a.op == "maintain":
+        from .maintenance import step
+
+        path = home / "projects" / (digest(scope(os.getcwd())) + ".sqlite3")
+        if not path.exists():
+            return dict(status="empty")
+        opted = legacy and obs.key_path(home).exists()
+        return step(
+            path,
+            home if opted else None,
+            sessions if opted else None,
+            can_write=lambda: not paused(),
+            budget=0.20,
+            review=True,
+        )
     reader = a.op in {
+        "metabolism",
+        "catalog",
+        "health",
         "freeze",
         "recall",
         "stats",
@@ -422,7 +744,7 @@ def main(script, legacy=None):
             if not 2 <= len(title) <= 80 or not a.text.strip() or len(a.text) > 350:
                 raise ValueError("title 2..80 and summary 1..350")
             if obs.private(a.text):
-                return dict(status="withheld")
+                return dict(status="withheld", reason="private_note")
             e = dict(
                 key=uuid.uuid4().hex,
                 kind="note",
@@ -432,12 +754,66 @@ def main(script, legacy=None):
                 coverage="summary",
                 source="codex://handoff/" + title,
             )
-            sid = db.append("notes:" + thread, [e])[0]
+            if a.lesson:
+                e["life"] = "lesson"
+            if a.expires_at is not None:
+                e["expires_at"] = a.expires_at
+                e.setdefault("life", "temporary")
+            if a.depends_on:
+                e["depends_on"] = a.depends_on
+
+            # Recheck in the write transaction. A pending observer update may
+            # have committed a private turn since the initial CLI validation.
+            def allowed():
+                if paused() or last_marker(thread, db.project).get("private"):
+                    return False
+                return not (thread and obs.blocked_reason(db.cursor(thread)))
+
+            try:
+                sid = db.append("notes:" + thread, [e], commit_guard=allowed)[0]
+            except InterruptedError:
+                if paused():
+                    return dict(status="paused")
+                reason = thread and obs.blocked_reason(db.cursor(thread))
+                return dict(status="withheld", reason=reason or "private_prompt")
             if db.trace(sid)["text"] != e["text"]:
                 raise ValueError("readback")
             if legacy:
                 legacy.receipt("note", "saved", 1)
             return dict(status="saved", sid=str(sid))
+        if a.op == "metabolism":
+            from .catalog import inspect_page
+
+            return dict(status="ok", **inspect_page(db, at=a.at, before=a.before, limit=a.limit))
+        if a.op == "health":
+            from .maintenance import health
+
+            return health(db, local=True)
+        if a.op == "catalog":
+            from .catalog import browse, facets
+
+            # A page cursor freezes visibility, never a permission to recover
+            # a withdrawn event or the user's draft from the same live turn.
+            live = not a.history and (not a.at or a.before is not None)
+            mark = last_marker(thread, db.project) if live or not a.at else {}
+            if mark.get("private"):
+                return dict(status="withheld", hits=[])
+            exclude = (thread, mark["exclude"]) if mark.get("exclude") else None
+            filters = {k: getattr(a, k) for k in facets() if getattr(a, k, None)}
+            with db.projection(live=live):
+                return dict(
+                    status="ok",
+                    history_only=not live,
+                    **browse(
+                        db,
+                        filters=filters,
+                        at=a.at or mark.get("snapshot"),
+                        exclude=exclude,
+                        before=a.before,
+                        limit=a.limit,
+                        history=a.history,
+                    ),
+                )
         if a.op == "recall":
             result = search(
                 db,
@@ -449,9 +825,11 @@ def main(script, legacy=None):
                 refs=a.ref,
                 limit=a.limit,
                 intent=a.intent,
+                bindings={k: getattr(a, k) for k in BINDINGS if getattr(a, k) is not None},
             )
         elif a.op == "work":
-            result = dict(hits=work.interventions(db, a.tool, at=a.at))
+            with db.projection():
+                result = dict(hits=work.interventions(db, a.tool, at=a.at))
         elif a.op == "cite":
             data = json.load(sys.stdin)
             result = work.cite(db, **data)
@@ -489,6 +867,7 @@ def main(script, legacy=None):
             result = dict(
                 events=db.episode(a.sid, at=cut),
                 neighbours=db.neighbours(a.sid, at=cut),
+                adjacent=db.adjacent(a.sid, at=cut),
                 basis="adjacent_same_turn",
             )
         elif a.op == "chain":
@@ -500,8 +879,16 @@ def main(script, legacy=None):
             result = dict(kind=row["kind"], tables=tables(a.sid, row["text"]))
         else:
             cut = a.at or db.freeze()
-            result = db.trace(a.sid, at=cut)
+            from .catalog import describe
+
+            result = describe(db, db.trace(a.sid, at=cut), at=cut)
             result["neighbours"] = db.neighbours(a.sid, at=cut)
+            result["adjacent"] = db.adjacent(a.sid, at=cut)
+        if a.op in {"chain", "episode", "related"}:
+            from .catalog import describe
+
+            field = "hits" if a.op == "related" else "events"
+            result[field] = [describe(db, h, at=a.at) for h in result[field]]
         return dict(status="ok", **result) if "status" not in result else result
 
 
@@ -516,7 +903,13 @@ def run(script, legacy=None):
                     raise
                 time.sleep(0.025)
         if result is not None:
-            print(json.dumps(wire(result), ensure_ascii=bool(sys.argv[1:2] == ["hook"])))
+            print(
+                json.dumps(
+                    wire(result),
+                    ensure_ascii=bool(sys.argv[1:2] == ["hook"]),
+                    separators=(",", ":"),
+                )
+            )
     except Exception as exc:
         if sys.argv[1:2] == ["hook"]:
             print("{}")

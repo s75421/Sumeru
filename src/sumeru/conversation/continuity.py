@@ -5,7 +5,11 @@ import re
 import time
 from contextlib import closing
 
-from .ledger import active_row, db, digest, enc, history, init, push, shortcut, units, window
+from .ledger import active_row, db, digest, enc, history, init, shortcut, units, window
+from .provenance504 import advance, other_retirement, prior_job, push, turn_reason, visible_source
+from .receipt504 import completion_state, conflicting, extract, projection, terms
+from .retirement import Guard
+from .retirement import index as index_retirement
 
 
 def chunks(text, q, cap=400):
@@ -38,12 +42,17 @@ def chunks(text, q, cap=400):
     )
 
 
-def quotes(c, scope, e, epoch, manual=False):
+def quotes(c, scope, e, epoch, manual=False, guard=None):
     q = e["text"]
     keys = set(units(q))
     rows = history(c, scope, "user", 32, q, e["turn"])
-    if e.get("project") and e["project"] != "一般":
-        rows = [row for row in rows if row["project"] == e["project"]]
+    guard = guard or Guard(c, scope)
+    if not manual:
+        rows = [
+            x for x in rows if not guard.text(json.loads(x["body"])["text"], x["project"] or "一般")
+        ]
+    if e.get("project") and (manual or e["project"] != "一般"):
+        rows = [row for row in rows if (row["project"] or "一般") == e["project"]]
     assistant = bool(
         re.search(
             "你.{0,7}(?:提過|說過|說的|提出|建議|給我|提的|列的|給的|寫的|分析|講的|選項|方案|列出|推薦|回答)|第.{1,2}(?:個|項)方案",
@@ -120,8 +129,14 @@ def quotes(c, scope, e, epoch, manual=False):
             take(i)
     if assistant or manual:
         arows = history(c, scope, "assistant", 12, q, e["turn"])
-        if e.get("project") and e["project"] != "一般":
-            arows = [x for x in arows if x["project"] == e["project"]]
+        if not manual:
+            arows = [
+                x
+                for x in arows
+                if not guard.text(json.loads(x["body"])["text"], x["project"] or "一般")
+            ]
+        if e.get("project") and (manual or e["project"] != "一般"):
+            arows = [x for x in arows if (x["project"] or "一般") == e["project"]]
         for x in sorted(arows, key=lambda r: (score(r), r["id"]), reverse=True)[:2]:
             chosen[x["id"]] = x
     # Repeated batch prompts are commonly the bulk of the history. Drop repeated forms
@@ -151,6 +166,8 @@ def quotes(c, scope, e, epoch, manual=False):
     for x in sorted(chosen.values(), key=lambda r: (score(r), r["id"]), reverse=True):
         if budget < 80:
             break
+        if not manual and x["kind"] == "assistant" and turn_reason(c, x, guard):
+            continue
         msg = json.loads(x["body"])["text"]
         if not msg:
             continue
@@ -160,12 +177,39 @@ def quotes(c, scope, e, epoch, manual=False):
     return sorted(out)
 
 
-def entries(c, scope):
+def entries(c, scope, query=""):
     records = []
+    requested = terms(query) if query else {}
     for r in history(c, scope, "jobs", 180):
+        if not visible_source(c, r):
+            return []  # No promotion of an earlier state after a damaged observation.
         packet = json.loads(r["body"])
         source = digest(enc([r["root"], r["tid"], packet["call"]])) if packet.get("call") else ""
         for i, j in enumerate(packet["rows"]):
+            # Recheck pre-5.1 typed observations without rewriting the source.
+            eligible = j.get("error") in (None, "", "missing") and not j.get("retirement")
+            values = j.get("facts504")
+            check = eligible and isinstance(values, dict)
+            invalid = check and conflicting(values)
+            if check and not invalid and j.get("kind") == "job" and not j.get("error"):
+                state, invalid = completion_state(values, j.get("state"))
+                if state == "partial" and state != j.get("state"):
+                    j = dict(j, state=state, label="部分完成", acceptance="unknown")
+            if invalid:
+                j = dict(
+                    j,
+                    state="unknown",
+                    label="尚待核對",
+                    acceptance="unknown",
+                    error="state_conflict",
+                    detail="欄位有矛盾，數量待核",
+                )
+                j.pop("facts504", None)
+                j.pop("artifact", None)
+            elif requested and eligible:
+                index = packet.get("index504", {}).get(str(i))
+                if found := projection(index, requested):
+                    j = dict(j, facts504={**j.get("facts504", {}), **found})
             records.append(
                 dict(
                     j,
@@ -174,13 +218,14 @@ def entries(c, scope):
                     event_id=str(r["id"]) + "." + str(i),
                     call_id=str(r["id"]),
                     source_call=source,
+                    receipt_sha=packet.get("sha", ""),
                 )
             )
     return records
 
 
-def job_context(c, scope, q, project=""):
-    from .jobs import PROGRESS, lookup, unrelated_request
+def job_context(c, scope, q, project="", guard=None, manual=False):
+    from .jobs import _ORD, PROGRESS, _intent, lookup, unrelated_request
 
     if unrelated_request(q):
         return
@@ -190,19 +235,119 @@ def job_context(c, scope, q, project=""):
         q,
     ):
         return
-    rows = entries(c, scope)
+    rows = entries(c, scope, q)
     if not rows:
         return
     project = project or ""
     selected = [name for name in {r["workspace"] for r in rows} if name != "一般" and name in q]
-    if project and project != "一般":
+    if project and (project != "一般" or not selected):
         selected = [project]
     if selected:
         rows = [r for r in rows if r["workspace"] in selected]
         if not rows:
             return
-    elif len({r["workspace"] for r in rows if r.get("ref")}) > 1 and not any(
-        r.get("ref") and r["ref"] in q for r in rows
+    guard = guard or Guard(c, scope)
+    intent = _intent(q)[0]
+    archive = manual and intent == "check"
+    # Resolve exact, structured source coordinates before qualifying the
+    # job. A change of tool version alone is never proof of a fresh job.
+    selectors = re.findall(
+        r"(?<![a-zA-Z0-9_])(source_instance|generation_id|tool|version)\s*=\s*([a-zA-Z0-9_.:-]+)", q
+    )
+    if selectors:
+        rows = [r for r in rows if all(r.get(k) == v for k, v in selectors)]
+        if not rows:
+            return dict(案號未定="來源或代次無法核對。")
+    # A shortened identifier does not authorize resolving a different, sole
+    # remaining ticket. Never expand a partial key into a full object.
+    mentions = {k.casefold() for k in re.findall(r"[a-zA-Z0-9_-]+", q)}
+    short = {s for s in mentions if 6 <= len(s) < 32 and re.fullmatch("[a-f0-9]+", s)}
+    if short and any(r.get("ref") and len(r["ref"]) == 32 for r in rows):
+        return dict(案號未定="只有部分案號，請核對完整編號。")
+    # Spend the bounded source budget on explicitly requested objects first,
+    # then on the newest receipts. Original list positions remain intact.
+    for row in reversed(rows):
+        if (row.get("ref") or "").casefold() in mentions:
+            guard.reason(row)
+            other_retirement(guard, row)
+    hidden, live = [], []
+    for r in reversed(rows):
+        (hidden if (guard.reason(r) or other_retirement(guard, r)) else live).append(r)
+    live.reverse()
+    hidden.reverse()
+    if hidden:
+        if _ORD.search(q) or re.search("剛才|剛剛|最新清單|上一份清單|最後一次清單", q):
+            # Resolve position against the unfiltered list. A hole is never
+            # permission to reinterpret the same ordinal on an older list.
+            original = lookup(rows, q, archive=True)
+            if (
+                original["ambiguous"]
+                or not original["matches"]
+                or any((guard.reason(r) or other_retirement(guard, r)) for r in original["matches"])
+            ):
+                return dict(案號未定="該次清單項目已退出或不明，請核對原始清單。")
+        # Never reinterpret an explicit reference as a different surviving job.
+        direct = {
+            r["ref"]
+            for r in hidden
+            if r["ref"].casefold() in mentions
+            or (
+                any(s in r["ref"] for s in ".:")
+                and re.search(r"(?<![a-z0-9_-])" + re.escape(r["ref"]) + r"(?![a-z0-9_-])", q, re.I)
+            )
+        }
+        if direct:
+            if not archive or len(direct) != 1:
+                return dict(案號未定="指定工作已退出或尚未核實，查原工具核對，勿據此續作。")
+            archived = [r for r in hidden if r["ref"] in direct]
+            if len({(r["workspace"], r["tool"]) for r in archived}) != 1:
+                return dict(案號未定="不同來源有同一案號，須核對原件。")
+            return dict(
+                退役歷史=[
+                    dict(
+                        {
+                            k: r[k]
+                            for k in (
+                                "event_id",
+                                "tool",
+                                "ref",
+                                "state",
+                                "error",
+                                "ts",
+                                "generation_id",
+                                "source_instance",
+                                "version",
+                            )
+                            if r.get(k)
+                        },
+                        退出核對=(guard.reason(r) or other_retirement(guard, r)),
+                        數量="現況不適用",
+                    )
+                    for r in archived[-8:]
+                ],
+                提示="已退出或有爭議。僅可追溯當時回條，不能據此續作。",
+            )
+        if any(r.get("title") and r["title"] in q for r in hidden):
+            return dict(案號未定="同名工作已退出或有爭議，請核對案號。")
+        if (
+            intent in ("resume", "stop", "restart")
+            and live
+            and not _ORD.search(q)
+            and hidden[-1]["call_id"] == rows[-1]["call_id"]
+            and hidden[-1]["call_id"] != live[-1]["call_id"]
+            and not any(
+                (r.get("ref") or "").casefold() in mentions or r.get("title") and r["title"] in q
+                for r in live
+            )
+        ):
+            return dict(案號未定="最後一筆已退出或有疑義，請先核對目標，勿改用較早的工單。")
+        rows = live
+        if not rows:
+            return
+    if (
+        not selected
+        and len({r["workspace"] for r in rows if r.get("ref")}) > 1
+        and not any(r.get("ref") and r["ref"] in q for r in rows)
     ):
         return dict(案號未定="多個專案，先確認目標。")
     # A sole ticket is not evidence that an arbitrary new subject denotes it.
@@ -216,7 +361,7 @@ def job_context(c, scope, q, project=""):
             lead
             and not selected
             and not re.search(
-                r"我|剛|上次|那|這|目前|現在|已經|請|幫|工作|任務|工單|案號|進行|輸出|處理|背景|執行|漫畫|檔案|程序|書冊|子代理|第.{1,3}[筆本個項]|怎樣|還|結果|請問",
+                r"我|剛|上次|那|這|目前|現在|已經|請|幫|工作|任務|工單|案號|進行|輸出|處理|背景|執行|檔案|程序|書冊|子代理|第.{1,3}[筆本個項]|怎樣|還|結果|請問",
                 lead,
             )
         ):
@@ -227,6 +372,17 @@ def job_context(c, scope, q, project=""):
         return dict(案號未定=packet["reason"], 範圍="多案或資料不完整，先核對對象，勿猜案號。")
     if not found:
         return
+    if intent == "resume" and any(
+        r.get("kind") == "job"
+        and (
+            r.get("state")
+            in ("completed", "stopped", "failed", "timeout", "unknown", "stop_requested")
+            or r.get("acceptance") == "rejected"
+            or r.get("error")
+        )
+        for r in found
+    ):
+        return dict(案號未定="舊回條已結束、失敗或有疑義，須先核對原工具，勿直接續作。")
     jobs = [
         {
             k: v
@@ -241,12 +397,21 @@ def job_context(c, scope, q, project=""):
                 "matched_ordinal",
                 "list_event_id",
                 "detail",
+                "facts504",
+                "trace504",
                 "state",
                 "observed_at",
                 "parent_ref",
                 "late",
                 "mode",
                 "acceptance",
+                "attempt_id",
+                "source_instance",
+                "generation_id",
+                "order_basis",
+                "counterparts",
+                "gap",
+                "last_known",
                 "event_id",
                 "artifact",
                 "version",
@@ -259,12 +424,22 @@ def job_context(c, scope, q, project=""):
     ]
     if not jobs:
         return
-    return dict(
-        過去工單=jobs,
-        提示="當時進度看同案回條，驗收另計。查現況才需要另查。comic_sequence 用 action=status，ticket 填 ref。查詢不代表重送或續作。"
-        if any(j.get("kind") == "comic" for j in jobs)
-        else "當時進度看同案回條，驗收另計。查現況需原工具核對。完成不代表交付。",
-    )
+    hint = "當時進度看同案回條，驗收另計。查現況需原工具核對。完成不代表交付。"
+    if any(j.get("gap") == "reduced" for j in jobs):
+        hint += " 大型回條只保留結構摘要。"
+    if any(j.get("facts504") for j in jobs):
+        hint += " 數量只屬當次欄位，缺欄未知。清單單列不得推算總量。"
+    if any(j.get("facts504", {}).get("索引不完整") for j in jobs):
+        hint += " 回條欄位索引不完整，未列的數量未知，不能推算。"
+    if any(j.get("gap") not in (None, "", "reduced") for j in jobs):
+        hint += " 回條有缺口，請依工作編號核對原工具。"
+    if any(
+        j.get("error")
+        in ("state_conflict", "time_conflict", "attempt_conflict", "receipt_conflict")
+        for j in jobs
+    ):
+        hint += " 證據有矛盾，不能任選一筆當成定案。"
+    return dict(過去工單=jobs, 提示=hint)
 
 
 def handoff(c, root, e, raw, i):
@@ -306,14 +481,31 @@ def before(c, root, epoch, e, manual=False, paused=False):
         return {}
     q = e["text"]
     quoteset = []
-    jobs = job_context(c, scope, q, e.get("project", ""))
+    guard = Guard(c, scope)
+    if not e.get("project") and (e.get("prior") or {}).get("project"):
+        e = dict(e, project=e["prior"]["project"])
+    jobs = job_context(c, scope, q, e.get("project", ""), guard, manual)
+    if not manual:
+        try:
+            ready = advance(c)
+            if not jobs and not epoch and len(scope) == 1:
+                jobs = prior_job(c, root, e, ready)
+        except (KeyError, TypeError, ValueError, RuntimeError):
+            pass  # A broken optional index must not displace current-session evidence.
     if (
         not jobs
         or manual
-        or (jobs.get("案號未定") and not re.search("案號|工單|清單|進度|第.{1,3}本|漫畫", q))
+        or (jobs.get("案號未定") and not re.search("案號|工單|清單|進度|第.{1,3}本", q))
     ):
-        quoteset = quotes(c, scope, e, epoch, manual)
+        quoteset = quotes(c, scope, e, epoch, manual, guard)
     out = {}
+    if quoteset and manual:
+        for entry in quoteset:
+            src = c.execute("SELECT * FROM agent37 WHERE id=?", (entry[0],)).fetchone()
+            if src and (why := turn_reason(c, src, guard)):
+                out.setdefault("歷史失效警示", []).append(
+                    {"編號": entry[0], "原因": why, "用途": "只供回查，不可續作"}
+                )
     if quoteset:
         out["歷史摘錄（依先後，編號可回查）"] = quoteset
         out["判讀"] = (
@@ -336,7 +528,7 @@ def before(c, root, epoch, e, manual=False, paused=False):
         out.update(jobs)
     ids = [x[0] for x in quoteset] + [j.get("event_id") for j in (jobs or {}).get("過去工單", [])]
     if epoch or manual or len(scope) > 1:
-        out.update(experiences(c, scope, q, e.get("project", "")))
+        out.update(experiences(c, scope, q, e.get("project", ""), guard))
     if not manual and (epoch or out):
         c.execute(
             "insert or replace into seen37 values(?,?,?,?)", (root, e["turn"], epoch, enc(ids))
@@ -364,7 +556,27 @@ def operate(data, user, e, manual=False):
     with closing(db(file)) as c, c:
         init(c)
         k = e["kind"]
+        if manual:
+            from .capture import parse
+
+            metadata, offset = parse(e.get("text", "").lstrip())
+            space = e.get("project") or (e.get("prior") or {}).get("project")
+            if offset:
+                explicit = metadata.get("project")
+                if space and space not in ("一般", explicit):
+                    return {}
+                space = explicit
+            elif not space and not e.get("number"):
+                space = "一般"
+            if space:
+                e = dict(e, project=space)
         if manual and e.get("number"):
+            if space:
+                addr = c.execute(
+                    "SELECT project FROM agent37 WHERE id=?", (int(e["number"]),)
+                ).fetchone()
+                if not addr or (addr[0] or "一般") != space:
+                    return {}
             return read_one(c, window(c, root), int(e["number"]), max(0, int(e.get("offset", 0))))
         if k == "user":
             ctx = before(
@@ -376,10 +588,51 @@ def operate(data, user, e, manual=False):
                 push(c, root, e, "user", dict(text=e["text"]))
             return ctx
         if k == "tool37":
-            from .jobs import normalize
+            from .jobs import _IDS, _META, _first, normalize
 
             raw = e.get("raw")
             rows = e.get("rows") or normalize(e["tool"], e["args"], raw, e.get("status", ""))
+            gap = e.get("gap")
+            for receipt in rows:
+                if receipt.get("error") == "incomplete_receipt":
+                    receipt["gap"] = "incomplete"
+            if gap in ("reduced", "invalid", "incomplete", "truncated"):
+                for receipt in rows:
+                    if "gap" not in receipt or gap != "reduced":
+                        receipt["gap"] = gap
+                    if gap != "reduced" and receipt.get("state") not in ("failed", "timeout"):
+                        receipt.pop("retirement", None)
+                        receipt.pop("expires_at", None)
+                        receipt.update(
+                            state="unknown",
+                            label="回條不完整，結果待查",
+                            acceptance="unknown",
+                            error="incomplete_receipt",
+                        )
+                        for key in ("artifact", "title", "detail", "facts504"):
+                            receipt.pop(key, None)
+            # Preserve the requested identity when a returned subject is unusable.
+            # No title, output or status from the other subject can hitch a ride.
+            kind = _META.get(e["tool"], "job")
+            requested = _first(e["args"], _IDS.get(kind, ()))
+            if requested and (
+                gap in ("invalid", "incomplete", "truncated")
+                or any(row.get("error") == "ref_mismatch" for row in rows)
+            ):
+                if not any(row.get("ref") == requested for row in rows):
+                    rows.append(
+                        dict(
+                            kind=kind,
+                            tool=e["tool"],
+                            ref=requested,
+                            state="unknown",
+                            label="回條缺口，結果待查",
+                            action="observe",
+                            error="incomplete_receipt",
+                            acceptance="unknown",
+                            gap=gap if gap and gap != "reduced" else "ref_mismatch",
+                        )
+                    )
             for child in rows:
                 sid = child.get("child_session")
                 if not sid:
@@ -395,12 +648,15 @@ def operate(data, user, e, manual=False):
                 if mapped:
                     child["ref"] = mapped[0]
             if rows or e["tool"] == "task_handoff":
+                packet = dict(rows=rows, sha=e["sha"], tool=e["tool"], call=e["call"])
+                if not e.get("rows") and (index := extract(raw, rows, gap)):
+                    packet["index504"] = index
                 i = push(
                     c,
                     root,
                     e,
                     "jobs",
-                    dict(rows=rows, sha=e["sha"], tool=e["tool"], call=e["call"]),
+                    packet,
                     e["call"],
                 )
                 if not i and e["call"]:
@@ -413,13 +669,31 @@ def operate(data, user, e, manual=False):
                     if not prior or (prior["project"] or "") != (e.get("project") or ""):
                         return {"rows": []}
                     old = json.loads(prior[0]) if prior else {}
-                    packet = dict(rows=rows, sha=e["sha"], tool=e["tool"], call=e["call"])
-                    if (old.get("tool"), old.get("rows")) != (e["tool"], rows):
-                        push(c, root, e, "jobs", packet, ["retry", e["call"], digest(enc(packet))])
+                    if (old.get("tool"), old.get("rows")) != (e["tool"], rows) or (
+                        old.get("sha") and e["sha"] and old["sha"] != e["sha"]
+                    ):
+                        retry = push(
+                            c, root, e, "jobs", packet, ["retry", e["call"], digest(enc(packet))]
+                        )
+                        if retry:
+                            index_retirement(c, retry, rows)
 
                         # A call cannot silently change its set of subjects.
                         def subjects(items):
-                            return {(r.get("kind"), r.get("ref"), r.get("tool")) for r in items}
+                            return {
+                                tuple(
+                                    r.get(k)
+                                    for k in (
+                                        "kind",
+                                        "ref",
+                                        "tool",
+                                        "source_instance",
+                                        "generation_id",
+                                        "version",
+                                    )
+                                )
+                                for r in items
+                            }
 
                         if subjects(old.get("rows", [])) != subjects(rows):
                             for r in old.get("rows", []) + rows:
@@ -429,9 +703,10 @@ def operate(data, user, e, manual=False):
                                     error="receipt_conflict",
                                     acceptance="unknown",
                                 )
-                                for field in ("detail", "artifact", "title"):
+                                for field in ("detail", "artifact", "title", "facts504"):
                                     r.pop(field, None)
                             conflict = dict(packet, rows=old.get("rows", []) + rows)
+                            conflict.pop("index504", None)
                             push(
                                 c,
                                 root,
@@ -442,17 +717,19 @@ def operate(data, user, e, manual=False):
                             )
                         else:
                             for item in rows:
-                                if item not in old.get("rows", []):
+                                if item not in old.get("rows", []) or old.get("sha") != e["sha"]:
                                     item.update(
                                         state="unknown",
                                         label="尚待核對",
                                         error="receipt_conflict",
                                         acceptance="unknown",
                                     )
-                                    for field in ("detail", "artifact", "title"):
+                                    for field in ("detail", "artifact", "title", "facts504"):
                                         item.pop(field, None)
                 if i and e["tool"] == "task_handoff":
                     handoff(c, root, e, raw, i)
+                if i:
+                    index_retirement(c, i, rows)
             return {"rows": rows}
         if k in ("scope", "assistant", "skill", "checkpoint", "stop"):
             push(c, root, e, k, e["body"], e.get("tag", ""))
@@ -504,9 +781,18 @@ def read_one(c, scope, num, offset):
         or not active_row(c, row)
     ):
         return {"狀態": "本次對話無可核對原件"}
+    if row["kind"] == "jobs" and not visible_source(c, row):
+        return {"狀態": "回條原件與收件時不符，無法核對"}
     obj = json.loads(row["body"])
+    if row["kind"] == "jobs":
+        obj.pop("index504", None)
     text = obj.get("text") or enc(obj)
     return {
+        **(
+            {"效力警示": "同輪有已失效或待核對的來源，僅供歷史查閱。", "原因": why}
+            if (why := turn_reason(c, row, Guard(c, scope)))
+            else {}
+        ),
         "接續編號": num,
         "來源": row["kind"],
         "工作歷史，不代表當前授權": text[offset : offset + 3000],
@@ -516,13 +802,15 @@ def read_one(c, scope, num, offset):
     }
 
 
-def experiences(c, scope, q, project):
+def experiences(c, scope, q, project, guard=None):
     if not re.search(
         "工具|技能|怎麼做的|用什麼做|上次怎麼|失敗|哪一步|怎麼處理|上次用|卡在哪|驗收|重跑|卡住|報錯|之前怎麼|怎麼修|怎麼解|上次為何",
         q,
     ):
         return {}
+    guard = guard or Guard(c, scope)
     records = history(c, scope, "skill", 12) + history(c, scope, "checkpoint", 10)
+    records = [x for x in records if not guard.text(x["body"], x["project"] or "一般")]
     events = entries(c, scope)
     areas = {x["project"] or "一般" for x in records} | {x["workspace"] for x in events}
     if project and project != "一般":
@@ -558,11 +846,14 @@ def experiences(c, scope, q, project):
             None,
         )
         if last:
+            retired = bool(guard.reason(last) or other_retirement(guard, last))
             results.append(
                 {
                     k: last[k]
                     for k in ("event_id", "ref", "state", "error", "tool", "version")
-                    if last.get(k)
+                    if last.get(k) and not (retired and k == "ref")
                 }
             )
+            if retired:
+                results[-1]["範圍"] = "已退出工作記憶。僅為過去故障觀察，不能推定修復或續作。"
     return {"這條工作歷史內的近期觀察，因果及新版適用性未驗": results} if results else {}

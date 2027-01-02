@@ -1,5 +1,13 @@
 # 版本紀錄
 
+## 5.1.0
+
+- Keep progress unconfirmed when a receipt contains incompatible counts. Preserve a zero regardless of field order within the documented limits.
+- Replay saved diagnostic events in order. Mark old examples that lack the evidence needed to check them.
+- Read long compaction records across chunks. Keep capture choices intact.
+- Start new installations with an empty local store. The optional Hermes adapter uses generic receipt fields. Check custom integrations on a copy before upgrading.
+- [繁體中文](docs/5.1.md) · [简体中文](docs/5.1.zh-Hans.md) · [English](docs/5.1.en.md)
+
 ## 5.0.1
 
 - Match a historical claim to the same job and dispatch attempt. Where available, show the tool notice and later user wording alongside the original.

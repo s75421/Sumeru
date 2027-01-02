@@ -12,7 +12,11 @@ import time
 import unicodedata
 import uuid
 import zlib
+from contextlib import contextmanager
+from functools import wraps
 from pathlib import Path
+
+from .life503 import ID32, MAX_FILES, STATES, View, instant
 
 BASE = 5_000_000_000_000
 KINDS = {
@@ -47,6 +51,75 @@ FIELDS = (
     "run",
     "scope",
 )
+_MAX_BODY = 128 * 1024
+BINDINGS = ("scope", "tool", "object", "run", "version")
+
+
+def _bindings(values):
+    if values is None:
+        return {}
+    if type(values) is not dict or any(
+        k not in BINDINGS or not isinstance(v, str) or not v.strip() for k, v in values.items()
+    ):
+        raise ValueError("expected nonempty exact work identifiers")
+    return dict(values)
+
+
+def _bound_sql(keys):
+    """Keys are a static whitelist. SQLite only selects prospective matches."""
+    if not set(keys).issubset(BINDINGS):
+        raise ValueError("invalid identifier")
+    return " AND ".join(f"coalesce(json_extract(e.meta,'$.{k}'),'')=?" for k in keys)
+
+
+def projected(fn):
+    @wraps(fn)
+    def wrapper(db, *args, **kwargs):
+        with db.projection():
+            return fn(db, *args, **kwargs)
+
+    return wrapper
+
+
+def _free_text(meta):
+    # A bound object has its own namespace. Never reinterpret an unrelated
+    # hash or another tool's job number as an unscoped task reference.
+    return meta.get("life") != "lesson" and not (meta.get("object") and meta.get("tool"))
+
+
+def _work_key(meta):
+    """A stop, a failure or just an object id cannot retire another run."""
+    parts = [meta.get(field, "") for field in ("scope", "tool", "object", "run")]
+    if all(x.strip() for x in parts):
+        return digest(jsonline(parts))
+    return ""
+
+
+def _lifecycle(db, meta, ev):
+    # Only explicitly supplied tags change the seal. Replaying a pre-503
+    # record must keep exactly the same serialized metadata and digest.
+    if "life" in ev:
+        if not isinstance(ev["life"], str) or ev["life"] not in STATES:
+            raise ValueError("invalid memory lifetime")
+        meta["life"] = ev["life"]
+    if "expires_at" in ev or ev.get("life") == "temporary":
+        raw = ev.get("expires_at")
+        instant(raw)
+        meta["expires_at"] = raw
+    if "depends_on" in ev:
+        ids = ev["depends_on"]
+        if type(ids) is not list or len(ids) > 8:
+            raise ValueError("at most 8 local evidence ids")
+        normalized = []
+        for sid in ids:
+            if type(sid) not in (int, str) or not re.fullmatch(r"[1-9][0-9]{0,31}", str(sid)):
+                raise ValueError("invalid evidence id")
+            db.local_id(sid)
+            if str(sid) not in normalized:
+                normalized.append(str(sid))
+        meta["depends_on"] = normalized
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS raw(sha TEXT PRIMARY KEY, n INTEGER NOT NULL, buf BLOB NOT NULL);
@@ -150,10 +223,18 @@ def excerpt(text, needle, cap=420):
 
 
 class Journal:
+    # Maintenance also constructs a journal around a writable connection.
+    _reader = False
+
     def __init__(self, root, project, timeout=0.6, *, reader=False):
         if not project or not isinstance(project, str):
             raise ValueError("empty project")
         self.project = project
+        self._reader = reader
+        self.life = View()
+        self._life_memo = {}
+        self._projecting = False
+        self.life_partial = False
         self.path = Path(root) / (digest(project) + ".sqlite3")
         self.fingerprint = None
         if reader and self.path.exists():
@@ -244,10 +325,13 @@ class Journal:
         r = self.db.execute("SELECT cursor FROM state WHERE session=?", (session,)).fetchone()
         return json.loads(r[0]) if r else None
 
-    def append(self, session, events, *, cursor=None, previous=None):
+    def append(self, session, events, *, cursor=None, previous=None, commit_guard=None):
         if not session or not isinstance(session, str):
             raise ValueError("missing session")
         ids = []
+        self._life_memo.clear()
+        self._valid_leaves = set()
+        self._catalog_ready = False
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             if cursor is not None and self.cursor(session) != previous:
@@ -258,6 +342,8 @@ class Journal:
                 self.db.execute(
                     "INSERT OR REPLACE INTO state VALUES (?,?)", (session, jsonline(cursor))
                 )
+            if commit_guard and not commit_guard():
+                raise InterruptedError("source paused or enrollment changed")
         return ids
 
     def _put(self, session, ev):
@@ -271,6 +357,7 @@ class Journal:
         meta = {f: ev.get(f, "") for f in FIELDS}
         if not all(isinstance(v, str) for v in meta.values()):
             raise ValueError("metadata must be strings")
+        _lifecycle(self, meta, ev)
         packed = jsonline(meta)
         sha = digest(text)
         parent = self.local_id(ev["supersedes"]) if ev.get("supersedes") else 0
@@ -282,6 +369,11 @@ class Journal:
                 raise ValueError("event key conflict")
             self._check(prior)
             return self.base + prior["id"]
+        for dep in meta.get("depends_on", ()):
+            if not self.db.execute(
+                "SELECT 1 FROM event WHERE id=?", (self.local_id(dep),)
+            ).fetchone():
+                raise ValueError("missing dependency")
         if parent:
             if not self.db.execute("SELECT 1 FROM event WHERE id=?", (parent,)).fetchone():
                 raise ValueError("unknown predecessor")
@@ -293,10 +385,18 @@ class Journal:
         seen = time.time_ns() // 1000
         seal = digest(jsonline([self.instance, session, k, seen, sha, parent, packed]))
         raw = text.encode()
-        if not self.db.execute("SELECT 1 FROM raw WHERE sha=?", (sha,)).fetchone():
+        prior_raw = self.db.execute("SELECT n,buf FROM raw WHERE sha=?", (sha,)).fetchone()
+        if prior_raw is None:
             self.db.execute(
                 "INSERT INTO raw VALUES (?,?,?)", (sha, len(raw), zlib.compress(raw, 3))
             )
+        else:
+            try:
+                valid = prior_raw[0] == len(raw) and zlib.decompress(prior_raw[1]) == raw
+            except zlib.error:
+                valid = False
+            if not valid:
+                raise ValueError("shared original damaged; cursor unchanged")
         rid = self.db.execute(
             """INSERT INTO event(session,k,seen,kind,turn,tool,topic,prefix,sha,parent,meta,seal)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -317,15 +417,35 @@ class Journal:
         ).lastrowid
         if parent:
             self.db.execute("INSERT INTO retired VALUES (?,?)", (parent, rid))
+        if meta["kind"] in ("retire", "close") and _work_key(meta):
+            self._record_close(meta, rid)
         if meta["kind"] == "note":
-            prev = self.db.execute(
-                "SELECT id FROM event INDEXED BY versioned WHERE topic=? AND kind='note' AND id<? ORDER BY id DESC LIMIT 1",
-                (title, rid),
-            ).fetchone()
+            prev = self._prior_note(title, rid, meta)
             if prev:
-                self.db.execute("INSERT INTO retired VALUES (?,?)", (prev[0], rid))
+                self.db.execute("INSERT INTO retired VALUES (?,?)", (prev["id"], rid))
         self._index(rid, text)
+        from . import catalog
+
+        if not getattr(self, "_catalog_ready", False):
+            catalog.install(self.db)
+            self._catalog_ready = True
+        catalog.index_event(self.db, rid, dict(meta, session=session, key=k))
         return self.base + rid
+
+    def _prior_note(self, title, rid, meta):
+        # Title alone identifies an unbound note. A bound note belongs to
+        # exactly one recorded contract. Repair and append use the same key.
+        row = self.db.execute(
+            """SELECT e.* FROM event AS e INDEXED BY versioned
+            WHERE e.topic=? AND e.kind='note' AND e.id<? AND json_valid(e.meta)
+            AND """
+            + _bound_sql(BINDINGS)
+            + " ORDER BY e.id DESC LIMIT 1",
+            (title, rid, *(meta.get(k, "") for k in BINDINGS)),
+        ).fetchone()
+        if row:
+            self._verified_meta(row)
+        return row
 
     def _index(self, rid, text):
         self.db.execute(
@@ -333,8 +453,10 @@ class Journal:
             (rid, " ".join(dict.fromkeys(grams(fold(text))))),
         )
 
-    def _check(self, row):
+    def _verified_meta(self, row):
         meta = json.loads(row["meta"])
+        if not isinstance(meta, dict):
+            raise ValueError("metadata integrity")
         seal = digest(
             jsonline(
                 [
@@ -354,6 +476,10 @@ class Journal:
             or fold(meta["topic"]) != row["topic"]
         ):
             raise ValueError("metadata integrity")
+        return meta
+
+    def _check(self, row):
+        meta = self._verified_meta(row)
         r = self.db.execute("SELECT n,buf FROM raw WHERE sha=?", (row["sha"],)).fetchone()
         if not r:
             raise ValueError("missing original")
@@ -397,17 +523,191 @@ class Journal:
             raise LookupError("no such evidence at snapshot")
         return self._view(row, full=True)
 
+    def _record_close(self, meta, rid):
+        # Keep only a scope hash and retirement watermark, like the per-id
+        # retired table. Erasing a closure's prose must not revive old work.
+        self.db.execute("""CREATE TABLE IF NOT EXISTS retired_work503(
+            family TEXT PRIMARY KEY, first_id INTEGER NOT NULL) WITHOUT ROWID""")
+        self.db.execute(
+            """INSERT INTO retired_work503 VALUES (?,?)
+            ON CONFLICT(family) DO UPDATE SET first_id=min(first_id,excluded.first_id)""",
+            (_work_key(meta), rid),
+        )
+
+    def _family_closed(self, meta, n):
+        family = _work_key(meta)
+        if not family:
+            return False
+        if not self.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='retired_work503'"
+        ).fetchone():
+            return False
+        return bool(
+            self.db.execute(
+                "SELECT 1 FROM retired_work503 WHERE family=? AND first_id<=?", (family, n)
+            ).fetchone()
+        )
+
+    @contextmanager
+    def projection(self, *, live=False):
+        """A live marker caps discovery, never hides subsequent withdrawals.
+
+        Explicit historical reads retain their original as-of semantics. Only
+        retirement checks use the newer watermark. Never quote newer events.
+        """
+        if self._projecting:
+            old = self._life_floor
+            if live:
+                self._life_floor = self.cutoff()
+            try:
+                yield self.life
+            finally:
+                self._life_floor = old
+            return
+        self._life_memo.clear()
+        self._valid_leaves = set()
+        self._life_floor = self.cutoff() if live else 0
+        self.life.cache.clear()
+        self.life.roots.clear()
+        self.life.probes = 0
+        self.life_partial = False
+        self._life_bytes = 4 * 1024 * 1024
+        self._projecting = True
+        try:
+            yield self.life
+        finally:
+            self._projecting = False
+            self._valid_leaves.clear()
+
+    def life_reason(self, r, n, *, verify_body=False):
+        """Current usability only. Evidence bytes and history remain accessible."""
+        if not self._projecting:
+            with self.projection():
+                return self.life_reason(r, n, verify_body=verify_body)
+        n = max(n, self._life_floor)
+        key = (n, r["id"], r["seal"], verify_body)
+        if key not in self._life_memo:
+            if len(self._life_memo) >= 512:
+                self._life_memo.clear()
+            try:
+                self._life_memo[key] = self._life_check(r, n, 0, {}, verify_body=verify_body)
+            except (LookupError, TypeError, ValueError, zlib.error, RecursionError):
+                self.life_partial = True
+                self._life_memo[key] = "unverified"
+        return self._life_memo[key]
+
+    def _screen(self, text):
+        reason = self.life.text_reason(text)
+        if (
+            reason
+            or self.life.probes < MAX_FILES
+            or self.life.local is None
+            or not isinstance(text, str)
+        ):
+            return reason
+        # An uncached identifier beyond the bounded probe window has never
+        # been checked. Don't mistake exhausted capacity for a clean receipt.
+        src = self.life.local
+        if src:
+            for m in ID32.finditer(text):
+                key = src.key(m[0], "", "")
+                if key and (src, key) not in self.life.cache:
+                    self.life_partial = True
+                    return "unverified"
+        return ""
+
+    def _life_check(self, r, n, depth, checked, *, verify_body=False):
+        rid = r["id"]
+        if depth > 8 or len(checked) >= 64:
+            self.life_partial = True
+            return "dependency_unverified"
+        if rid in checked:
+            return checked[rid]
+        checked[rid] = "dependency_unverified"
+        # Share only verified leaves inside a pinned SQLite read transaction.
+        # Visiting an edge still counts against the depth and node ceilings.
+        # A top-level candidate can skip full-body checks. Never reuse such a
+        # check as verification of a required source.
+        cacheable = depth and self.db.in_transaction and self._reader
+        if cacheable:
+            leaf = (n, rid, r["seal"])
+            if leaf in self._valid_leaves:
+                checked[rid] = ""
+                return ""
+        if r["kind"] in ("retire", "close", "gap"):
+            return "closed" if r["kind"] != "gap" else "gap"
+        if self.db.execute(
+            "SELECT 1 FROM retired WHERE old_id=? AND by_id<=? LIMIT 1", (rid, n)
+        ).fetchone():
+            return "superseded"
+        meta = self._verified_meta(r)
+        if meta.get("version") == "recovered":
+            return "recovered"
+        reason = self.life.meta_reason(meta)
+        if reason:
+            return reason
+        lesson = meta.get("life") == "lesson"
+        if depth and lesson:
+            return "lesson"
+        if not lesson and self._family_closed(meta, n):
+            return "closed"
+        # Check the whole free-text source within the projection budget.
+        scan = _free_text(meta) and self.life.local is not None
+        if scan:
+            reason = self._screen(meta["topic"])
+            if reason:
+                return reason
+        if depth or scan or verify_body:
+            size = self.db.execute("SELECT n FROM raw WHERE sha=?", (r["sha"],)).fetchone()
+            if not size:
+                return "missing_original"
+            if depth and size[0] > _MAX_BODY:
+                self.life_partial = True
+                return "dependency_unverified"
+            if depth or verify_body or size[0] >= 32:
+                if size[0] > self._life_bytes:
+                    self.life_partial = True
+                    return "dependency_unverified" if depth else "unverified"
+                self._life_bytes -= size[0]
+                text, _ = self._check(r)
+                reason = self._screen(text) if scan else ""
+                if reason:
+                    return reason
+        for dep in meta.get("depends_on", ()):
+            parent = self.local_id(dep)
+            if not 0 < parent < rid:
+                return "dependency_unverified"
+            row = self.db.execute("SELECT * FROM event WHERE id=?", (parent,)).fetchone()
+            if not row:
+                return "dependency_missing"
+            try:
+                reason = self._life_check(row, n, depth + 1, checked)
+            except (LookupError, TypeError, ValueError, KeyError, zlib.error, RecursionError):
+                self.life_partial = True
+                return "dependency_unverified"
+            if reason:
+                return reason if reason.startswith("dependency_") else "dependency_" + reason
+        checked[rid] = ""
+        if (
+            cacheable
+            and not meta.get("depends_on")
+            and not meta.get("expires_at")
+            and len(self._valid_leaves) < 512
+        ):
+            self._valid_leaves.add(leaf)
+        return ""
+
+    def _quote_ok(self, view):
+        return not _free_text(view) or not self._screen(view["excerpt"])
+
     def _eligible(self, r, n, history, exclude):
         if exclude and (r["session"], r["turn"]) == exclude:
             return False
         if history:
             return True
-        if r["kind"] in ("retire", "close", "gap"):
-            return False
-        return not self.db.execute(
-            "SELECT 1 FROM retired WHERE old_id=? AND by_id<=? LIMIT 1", (r["id"], n)
-        ).fetchone()
+        return not self.life_reason(r, n)
 
+    @projected
     def lookup(
         self,
         q,
@@ -420,9 +720,25 @@ class Journal:
         refs=(),
         titles=True,
         role=None,
+        max_scan=None,
+        bindings=None,
     ):
         """Discover candidates. A lexical hit never authorizes a quote, action or preference."""
         n = self.cutoff(at)
+        required = _bindings(bindings)
+
+        def matches(row):
+            if not required:
+                return True
+            try:
+                meta = json.loads(row["meta"])
+                if not isinstance(meta, dict):
+                    raise ValueError("metadata integrity")
+            except (ValueError, TypeError, RecursionError):
+                self.life_partial = True
+                return False
+            return all(meta.get(k) == v for k, v in required.items())
+
         if not 1 <= limit <= 100:
             raise ValueError("limit")
         if intent in {"skip", "edit", "unrelated", "no_recall", "no_store"}:
@@ -433,22 +749,60 @@ class Journal:
             r = self.db.execute(
                 "SELECT * FROM event WHERE id=? AND id<=?", (self.local_id(refs[0]), n)
             ).fetchone()
-            return (
-                [self._view(r)]
-                if r and (not role or r["kind"] == role) and self._eligible(r, n, history, exclude)
-                else []
-            )
+            if (
+                not r
+                or (role and r["kind"] != role)
+                or not matches(r)
+                or not self._eligible(r, n, False, exclude)
+            ):
+                return []
+            # A frozen citation can identify the old task, never revive it.
+            latest = self.cutoff()
+            if latest != n and not self._eligible(r, latest, False, exclude):
+                return []
+            v = self._view(r)
+            return [v] if v.get("life") != "lesson" and self._quote_ok(v) else []
         if intent != "search":
             raise ValueError("invalid intent")
         key = fold(q)
         if not 2 <= len(key) <= 4096:
             return []
+        if max_scan is None and not history:
+            max_scan = max(512, 8 * limit)
         out = {}
+
+        def candidates(ids, params):
+            # A frequent word in other jobs should not consume all candidate
+            # slots. Match bindings in SQLite before fetching full rows. Limit
+            # posting-list work independently. A sentinel reports truncation.
+            if not required:
+                raise ValueError("bindings required")
+            ceiling = 8192
+            sql = (
+                """WITH probe(id) AS MATERIALIZED ("""
+                + ids
+                + """ LIMIT ?),
+                tail(id) AS (SELECT id FROM probe ORDER BY id DESC LIMIT 1 OFFSET ?)
+                SELECT e.*, e.id IS (SELECT id FROM tail) AS overflow504
+                FROM probe p JOIN event e ON e.id=p.id
+                WHERE e.id IS (SELECT id FROM tail) OR
+                CASE WHEN json_valid(e.meta) THEN """
+                + _bound_sql(required)
+                + """ ELSE 0 END
+                ORDER BY e.id DESC"""
+            )
+            for candidate in self.db.execute(
+                sql, (*params, ceiling + 1, ceiling, *required.values())
+            ):
+                if candidate["overflow504"]:
+                    self.life_partial = True
+                    break
+                yield candidate
 
         def take(row, term):
             if role and row["kind"] != role:
                 return
-            if row["id"] in out or not self._eligible(row, n, history, exclude):
+            if row["id"] in out or not matches(row) or not self._eligible(row, n, history, exclude):
                 return
             if row["topic"] and term == row["topic"] and not contains(key, term):
                 return
@@ -463,14 +817,23 @@ class Journal:
             if not view and row["topic"] and row["topic"] == fold(term):
                 view = self._view(row)
                 view["matched_on"] = "topic"
-            if view:
+            if view and (history or self._quote_ok(view)):
                 out[row["id"]] = view
 
         if titles and not history:
-            direct = self.db.execute(
-                "SELECT * FROM event WHERE topic=? AND id<=? ORDER BY id DESC", (key, n)
+            direct = (
+                candidates(
+                    "SELECT id FROM event WHERE topic=? AND id<=? ORDER BY id DESC", (key, n)
+                )
+                if required
+                else self.db.execute(
+                    "SELECT * FROM event WHERE topic=? AND id<=? ORDER BY id DESC", (key, n)
+                )
             )
-            for row in direct:
+            for i, row in enumerate(direct):
+                if i >= max_scan:
+                    self.life_partial = True
+                    break
                 take(row, key)
                 if len(out) >= limit or (row["kind"] == "note" and out):
                     break
@@ -478,6 +841,35 @@ class Journal:
                 return list(out.values())
         if titles:
             # Probe prefixes of the actual query, never a window of recent subjects.
+            remaining = max_scan
+
+            def subjects(field, group):
+                nonlocal remaining
+                idx = "versioned" if field == "topic" else "titles"
+                sql = (
+                    f"SELECT * FROM event INDEXED BY {idx} WHERE {field} IN ("
+                    + ",".join("?" * len(group))
+                    + ") AND id<=?"
+                )
+                if remaining is None:
+                    sql += " AND instr(?,topic)>0 ORDER BY length(topic) DESC,id DESC"
+                    return self.db.execute(sql, (*group, n, key))
+                if remaining <= 0:
+                    self.life_partial = True
+                    return ()
+                # Bound the index scan *before* sorting by length. A single
+                # heavily revised title must not sort the whole archive.
+                rows = self.db.execute(sql + " LIMIT ?", (*group, n, remaining + 1))
+                found = []
+                for r in rows:
+                    if not remaining:
+                        self.life_partial = True
+                        break
+                    remaining -= 1
+                    if field == "topic" or r["topic"] in key:
+                        found.append(r)
+                return sorted(found, key=lambda r: (len(r["topic"]), r["id"]), reverse=True)
+
             if len(key) <= 64:
                 names = sorted(
                     {
@@ -504,12 +896,7 @@ class Journal:
                 )
                 for j in range(0, len(names), 400):
                     group = names[j : j + 400]
-                    sql = (
-                        "SELECT * FROM event WHERE topic IN ("
-                        + ",".join("?" * len(group))
-                        + ") AND id<=? ORDER BY length(topic) DESC,id DESC"
-                    )
-                    for r in self.db.execute(sql, (*group, n)):
+                    for r in subjects("topic", group):
                         take(r, r["topic"])
                         if len(out) >= limit:
                             return list(out.values())
@@ -518,19 +905,50 @@ class Journal:
                 prefixes = sorted({key[i : i + 2] for i in range(len(key) - 1)})
             for j in range(0, len(prefixes), 400):
                 group = prefixes[j : j + 400]
-                sql = (
-                    "SELECT * FROM event WHERE prefix IN ("
-                    + ",".join("?" * len(group))
-                    + ") AND id<=? AND instr(?,topic)>0 ORDER BY length(topic) DESC,id DESC"
-                )
-                for r in self.db.execute(sql, (*group, n, key)):
+                for r in subjects("prefix", group):
                     take(r, r["topic"])
                     if len(out) >= limit:
                         return list(out.values())
         if len(key) <= 420:
             sql = """SELECT e.* FROM grams g JOIN event e ON e.id=g.rowid
                    WHERE grams MATCH ? AND g.rowid<=? ORDER BY g.rowid DESC"""
-            for row in self.db.execute(sql, (" AND ".join(tokens(key)), n)):
+            params = (" AND ".join(tokens(key)), n)
+            rows = (
+                candidates(
+                    "SELECT rowid FROM grams WHERE grams MATCH ? AND rowid<=? ORDER BY rowid DESC",
+                    params,
+                )
+                if required and not history
+                else self.db.execute(sql, params)
+            )
+            for i, row in enumerate(rows):
+                if max_scan is not None and i >= max_scan:
+                    self.life_partial = True
+                    if not out and not history and not required and self._life_bytes > 0:
+                        # Dense runs of spent leases and retired revisions should
+                        # not crowd an older, still valid instruction out of view.
+                        # Seek from the first untested id. The inner query limits
+                        # the index walk *before* filtering. No full archive scan.
+                        # Inexpensive omissions here are hints only. Every result
+                        # must pass the same integrity and eligibility checks.
+                        spare = """WITH probe(id) AS MATERIALIZED (
+                            SELECT rowid FROM grams WHERE grams MATCH ? AND rowid<=?
+                            ORDER BY rowid DESC LIMIT 2048)
+                            SELECT e.* FROM probe p JOIN event e ON e.id=p.id
+                            WHERE e.kind NOT IN ('gap','close','retire')
+                            AND NOT EXISTS (SELECT 1 FROM retired r WHERE r.old_id=e.id AND r.by_id<=?)
+                            AND coalesce(json_extract(e.meta,'$.life'),'') NOT IN
+                                ('disputed','disproved','retired','superseded','closed')
+                            AND coalesce(julianday(json_extract(e.meta,'$.expires_at')),1e8)
+                                >= julianday('now','-1 second')
+                            ORDER BY e.id DESC LIMIT 32"""
+                        for candidate in self.db.execute(
+                            spare, (" AND ".join(tokens(key)), row["id"], n)
+                        ):
+                            take(candidate, key)
+                            if len(out) >= limit:
+                                break
+                    break
                 take(row, key)
                 if len(out) >= limit:
                     break
@@ -549,7 +967,7 @@ class Journal:
                 self.db.execute(
                     f"""SELECT * FROM event WHERE session=? AND turn=? AND id<=?
              AND id {oper} ? AND kind NOT IN ('tool_call','tool_result','tool','result')
-             ORDER BY id {order} LIMIT ?""",
+             AND coalesce(json_extract(meta,'$.version'),'')<>'recovered' ORDER BY id {order} LIMIT ?""",
                     params,
                 )
             )
@@ -562,51 +980,155 @@ class Journal:
         if len(rows) > 1:
             tools = self.db.execute(
                 """SELECT * FROM event WHERE session=? AND turn=? AND id BETWEEN ? AND ?
-                AND kind IN ('tool_call','tool_result','tool','result') ORDER BY id LIMIT 24""",
+                AND kind IN ('tool_call','tool_result','tool','result') AND coalesce(json_extract(meta,'$.version'),'')<>'recovered' ORDER BY id LIMIT 24""",
                 (x["session"], x["turn"], rows[0]["id"], rows[-1]["id"]),
             )
             rows = sorted({r["id"]: r for r in [*rows, *tools]}.values(), key=lambda r: r["id"])
         return [self._view(row, cap=550) for row in rows]
 
+    def crossed(self, hit, other, cutoff, exclude):
+        """Test the bounded interval for a gap or an intervening change of work."""
+        lo, hi = sorted((self.local_id(hit["sid"]), int(other)))
+        if hi == lo:
+            return False
+        fields = ("object", "topic", "scope", "run")
+        tags = {k: hit.get(k) for k in fields}
+        end = self.db.execute(
+            "SELECT meta FROM event WHERE id=? AND session=? AND id<=?",
+            (other, hit["session"], cutoff),
+        ).fetchone()
+        if not end:
+            return True
+        endpoint = json.loads(end[0])
+        for k in fields:
+            if endpoint[k] and tags[k] and tags[k] != endpoint[k]:
+                return True
+            tags[k] = tags[k] or endpoint[k]
+        if hi == lo + 1:
+            return False
+        rows = self.db.execute(
+            """SELECT * FROM event INDEXED BY stream
+            WHERE session=? AND id>? AND id<? ORDER BY id LIMIT 193""",
+            (hit["session"], lo, hi),
+        )
+        for i, row in enumerate(rows):
+            if i >= 192 or row["kind"] == "gap":
+                return True
+            if exclude == (row["session"], row["turn"]):
+                continue
+            meta = json.loads(row["meta"])
+            if not any(meta[k] for k in fields) or not self._eligible(row, cutoff, False, exclude):
+                continue
+            for k in fields:
+                if meta[k] and tags[k] and tags[k] != meta[k]:
+                    return True
+                tags[k] = tags[k] or meta[k]
+        return False
+
+    @projected
     def followups(self, sid, *, at=None, exclude=None):
         """Show the first later exchange, without declaring it agreement or correction."""
-        rows = self.db.execute(
-            """SELECT * FROM event WHERE session=? AND id>? AND id<=?
-                AND kind IN ('user','assistant','correction','decision','close','retire')
-                ORDER BY id LIMIT 2""",
-            (self.trace(sid, at=at)["session"], self.local_id(sid), self.cutoff(at)),
-        )
-        return [
-            dict(
-                sid=self.base + r["id"],
-                kind=r["kind"],
-                excerpt=self._view(r, cap=125)["excerpt"],
-                relation="later_message_not_verified_as_correction",
-            )
-            for r in rows
-            if not exclude or (r["session"], r["turn"]) != exclude
-        ]
+        cutoff = self.cutoff(at)
+        x = self.trace(sid, at=at)
+        from .continuity import _long_pause
 
+        rows = self.db.execute(
+            """SELECT e.*,raw.n AS size FROM event e INDEXED BY stream
+                LEFT JOIN raw ON raw.sha=e.sha WHERE session=? AND id>? AND id<=?
+                ORDER BY id LIMIT 192""",
+            (x["session"], self.local_id(sid), cutoff),
+        )
+        out = []
+        for r in rows:
+            if r["kind"] == "gap" or (r["session"], r["turn"]) == exclude:
+                break
+            if r["kind"] not in (
+                "user",
+                "assistant",
+                "correction",
+                "decision",
+            ) or not self._eligible(r, cutoff, False, exclude):
+                continue
+            if r["size"] is None or r["size"] > 131072:
+                break
+            v = self._view(r, cap=125)
+            if (
+                self.crossed(x, r["id"], cutoff, exclude)
+                or any(v[k] and x[k] and v[k] != x[k] for k in ("object", "topic", "run", "scope"))
+                or (v["turn"] != x["turn"] and _long_pause(x["at"], v["at"]))
+            ):
+                break
+            if v["coverage"] in ("metadata", "gap", "summary"):
+                continue
+            out.append(
+                dict(
+                    sid=v["sid"],
+                    kind=v["kind"],
+                    excerpt=v["excerpt"],
+                    chars=v["chars"],
+                    truncated=v["truncated"],
+                    relation="later_message_not_verified_as_correction",
+                )
+            )
+            if len(out) == 2:
+                break
+        return out
+
+    @projected
     def neighbours(self, sid, *, at=None, exclude=None):
         """Pointers only. A later turn in the same session can change the subject."""
         snap = at or self.freeze()
         x = self.trace(sid, at=snap)
-        p = (x["session"], x["turn"], self.cutoff(snap), self.local_id(sid))
+        cutoff = self.cutoff(snap)
+        rid = self.local_id(sid)
         out = {}
         for where, op, order in (("previous", "<", "DESC"), ("next", ">", "ASC")):
+            low, high = (1, rid - 1) if op == "<" else (rid + 1, cutoff)
             rows = self.db.execute(
                 f"""SELECT * FROM event INDEXED BY stream
-                WHERE session=? AND turn<>? AND id<=? AND id {op} ? AND kind IN ('user','assistant')
-                ORDER BY id {order} LIMIT 1""",
-                p,
+                WHERE session=? AND id BETWEEN ? AND ? ORDER BY id {order} LIMIT 192""",
+                (x["session"], low, high),
             )
-            r = rows.fetchone()
-            if r and not (exclude and (r["session"], r["turn"]) == exclude):
+            for r in rows:
+                if r["kind"] == "gap":
+                    break
+                if r["turn"] == x["turn"] or r["kind"] not in ("user", "assistant"):
+                    continue
+                if not self._eligible(r, cutoff, False, exclude):
+                    continue
                 out[where] = dict(
                     sid=self.base + r["id"], kind=r["kind"], relation="same_session_other_turn"
                 )
+                break
         return out
 
+    @projected
+    def adjacent(self, sid, *, at=None, exclude=None):
+        """Nearest actual messages, including same-turn bursts. Return pointers, not claims."""
+        n = self.cutoff(at)
+        x = self.trace(sid, at=at)
+        out = {}
+        for name, op, order in (("previous", "<", "DESC"), ("next", ">", "ASC")):
+            rid = self.local_id(sid)
+            low, high = (1, rid - 1) if op == "<" else (rid + 1, n)
+            rows = self.db.execute(
+                f"""SELECT * FROM event INDEXED BY stream
+                WHERE session=? AND id BETWEEN ? AND ? ORDER BY id {order} LIMIT 64""",
+                (x["session"], low, high),
+            )
+            for r in rows:
+                if r["kind"] == "gap":
+                    break
+                if r["kind"] in ("user", "assistant") and self._eligible(r, n, False, exclude):
+                    out[name] = dict(
+                        sid=self.base + r["id"],
+                        kind=r["kind"],
+                        same_turn=bool(x["turn"] and x["turn"] == r["turn"]),
+                    )
+                    break
+        return out
+
+    @projected
     def clues(self, q, *, at=None, exclude=None, role=None, limit=3):
         """Separate, bounded lexical leads. No semantic equivalence or automatic citation."""
         key = fold(q)
@@ -631,6 +1153,12 @@ class Journal:
             if (role and row["kind"] != role) or not self._eligible(row, n, False, exclude):
                 continue
             original, meta = self._check(row)
+            if row["kind"] not in ("user", "assistant") or meta["coverage"] in (
+                "summary",
+                "metadata",
+                "gap",
+            ):
+                continue
             body = fold(original)
             found = [s for s in anchors if s in body]
             if len(key) == 2:
@@ -641,7 +1169,7 @@ class Journal:
             elif not found or len(found) * 2 < len(anchors):
                 continue
             v = self._view(row, found[0], cap=180)
-            if v:
+            if v and self._quote_ok(v):
                 out.append(
                     (
                         len(found),
@@ -664,20 +1192,31 @@ class Journal:
         turn = r["reader"].get("turn")
         return (session, turn) if turn and not r["reader"].get("completed") else None
 
+    @projected
     def related(self, tool, *, at=None, limit=3, exclude=None):
         if not tool or not 1 <= limit <= 20:
             return []
         n = self.cutoff(at)
         out = []
         seen = set()
-        for r in self.db.execute(
-            "SELECT * FROM event WHERE tool=? AND id<=? ORDER BY id DESC", (tool, n)
+        for i, r in enumerate(
+            self.db.execute(
+                "SELECT * FROM event WHERE tool=? AND id<=? ORDER BY id DESC", (tool, n)
+            )
         ):
+            if i >= 512:
+                self.life_partial = True
+                break
+            if not self._eligible(r, n, False, exclude):
+                continue
             pair = (r["session"], r["turn"], json.loads(r["meta"])["call"])
-            if pair in seen or not self._eligible(r, n, False, exclude):
+            if pair in seen:
+                continue
+            view = self._view(r)
+            if not self._quote_ok(view):
                 continue
             seen.add(pair)
-            out.append(self._view(r))
+            out.append(view)
             if len(out) == limit:
                 break
         return out
@@ -693,10 +1232,15 @@ class Journal:
         return [self._view(row) for row in rows if json.loads(row["meta"])["call"] == x["call"]]
 
     def rebuild(self):
+        self._life_memo.clear()
+        self._valid_leaves = set()
         with self.db:
             self.db.execute("DELETE FROM grams")
             for r in self.db.execute("SELECT * FROM event"):
-                self._index(r["id"], self._check(r)[0])
+                text, meta = self._check(r)
+                self._index(r["id"], text)
+                if r["kind"] in ("retire", "close") and _work_key(meta):
+                    self._record_close(meta, r["id"])
         return self.stats()
 
     def stats(self):
@@ -726,6 +1270,8 @@ class Journal:
 
     def forget(self, sid):
         """Logical erasure; replay of the same source id is explicitly suppressed."""
+        self._life_memo.clear()
+        self._valid_leaves = set()
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             row = self.db.execute(
@@ -733,6 +1279,10 @@ class Journal:
             ).fetchone()
             if not row:
                 raise LookupError("no such event")
+            if row["kind"] == "gap":
+                from .recovery import forget_link
+
+                forget_link(self, row["id"])
             self.db.execute(
                 "INSERT INTO tombstone VALUES (?,?)", (row["session"], digest(row["k"]))
             )

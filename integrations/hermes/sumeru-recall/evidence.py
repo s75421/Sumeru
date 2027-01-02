@@ -64,10 +64,16 @@ def begin(record, session, sender, workspace):
             return
         # A local profile is shared by its users. Without both a sender and a
         # host-supplied work selection, leave even named projects session-local.
-        anchor = ["workspace", workspace] if sender and workspace else ["session", session]
+        from . import rescue504
+
+        shared = bool(sender and workspace)
+        anchor = ["workspace", workspace] if shared else ["session", session]
+        project = sha(dump([str(PROFILE), *anchor]))
+        if not shared:
+            project = rescue504.project_for(record, session, project)
         scope = dict(
             owner=record["owner"],
-            project=sha(dump([str(PROFILE), *anchor])),
+            project=project,
             session=session,
             turn=turn,
         )
@@ -76,6 +82,8 @@ def begin(record, session, sender, workspace):
         if not isinstance(snapshot, str) or not snapshot:
             raise ValueError("missing pre-turn snapshot")
         record[_BINDING] = scope, snapshot
+        if not shared:
+            rescue504.confirm(record, scope, snapshot)
     except Exception as exc:
         LOG.warning("Experience journal unavailable %s", type(exc).__name__)
 

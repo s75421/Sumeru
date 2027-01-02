@@ -5,6 +5,7 @@ import re
 import threading
 import time
 
+from . import gaps
 from .client import DATA, LOG, dump, run, sha
 from .watch import PARAMS, Watch
 
@@ -103,8 +104,15 @@ def owner(platform, sender_id, session_id):
 def timeline(ctx, session, tid, kind, **kw):
     if not ctx or ctx.get("omit") or (DATA / "passive-paused").exists():
         return {}
+
+    def missing():
+        target = kw.get("args")
+        if not gaps.ref(target, kw.get("tool")):
+            target = kw.get("raw")
+        gaps.failed(ctx, session, tid, kw.get("tool"), kw.get("call"), target, "write_error")
+
     try:
-        return run(
+        response = run(
             dict(
                 owner=ctx["owner"],
                 timeline=dict(
@@ -112,12 +120,18 @@ def timeline(ctx, session, tid, kind, **kw):
                     session=session,
                     turn=tid,
                     model=ctx.get("model", ""),
+                    no_cross=bool(ctx.get("no_cross")),
                     project=ctx.get("scope", {}).get("project", ""),
                     **kw,
                 ),
             )
         )
+        if kind == "tool37" and ("rows" not in response or response.get("error")):
+            missing()
+        return response
     except Exception as exc:
+        if kind == "tool37":
+            missing()
         LOG.warning("Sumeru event unavailable %s", type(exc).__name__)
         return {}
 
@@ -234,6 +248,10 @@ def compact(receipts, session_id="", old_session_id="", kind="", reason="", **kw
     try:
         if not session_id or (DATA / "passive-paused").exists():
             return
+        # A tool-result prune leaves the conversation and its turn window intact.
+        if kind == "prune_tool_results" and (not old_session_id or old_session_id == session_id):
+            linked = True
+            return
         confirm = run(
             dict(
                 timeline=dict(
@@ -251,6 +269,15 @@ def compact(receipts, session_id="", old_session_id="", kind="", reason="", **kw
         scene_link.rebind(old_session_id, session_id, linked=linked)
     with LOCK:
         if old_session_id and old_session_id != session_id:
+            # The outstanding per-owner refusal must survive session rotation.
+            for key in list(PENDING):
+                if key[0] != old_session_id:
+                    continue
+                item = PENDING.pop(key)
+                dest = (session_id, key[1])
+                older = PENDING.get(dest)
+                if not older or (not item[3] and older[3]):
+                    PENDING[dest] = item
             for mapping in [TURNS, RECENT]:
                 for s, t in list(mapping):
                     if s == old_session_id:
@@ -268,6 +295,16 @@ def compact(receipts, session_id="", old_session_id="", kind="", reason="", **kw
                         receipts.entries.setdefault((session_id, t), receipts.entries[(s, t)])
 
 
+def collision(session_id="", task_id="", turn_id="", **kw):
+    with LOCK:
+        return any(
+            s == session_id
+            and r.get("_collision")
+            and (not turn_id or turn_id == token or not task_id or task_id in r["_collision"])
+            for (s, token), r in TURNS.items()
+        )
+
+
 def turn(session_id="", task_id="", turn_id="", **kw):
     with LOCK:
         while TURNS and (
@@ -275,7 +312,12 @@ def turn(session_id="", task_id="", turn_id="", **kw):
         ):
             TURNS.popitem(last=False)
         if turn_id:
-            return TURNS.get((session_id, turn_id), {})
+            item = TURNS.get((session_id, turn_id), {})
+            if item.get("_collision") or (task_id and item.get("task") and item["task"] != task_id):
+                return {}
+            return item
+        if collision(session_id, task_id):
+            return {}
         found = [
             r
             for (s, t), r in TURNS.items()
@@ -318,13 +360,30 @@ def pre(
         created=time.monotonic(),
         owner=user,
         q=user_message,
-        no_cross=not sender_id and str(platform).lower() not in ("cli", "desktop", "tui"),
         omit=True,
+        no_cross=not sender_id and str(platform).lower() not in ("cli", "desktop", "tui"),
         cache={},
         scope={},
     )
     with LOCK:
-        if (session_id, turn_id) in TURNS:
+        prior = TURNS.get((session_id, turn_id))
+        if prior is not None:
+            if prior["owner"] != user or prior["task"] != task_id or prior.get("_interrupted"):
+                # A late reply has no sender_id. Quarantine every alias; never
+                # attach an ambiguous reply to either ledger.
+                prior.update(omit=True, _interrupted=True)
+                record.update(omit=True, _interrupted=True, _collision=(prior.get("task"), task_id))
+                try:
+                    from .sdk import receipts
+                except ImportError:
+                    receipts = None
+                for k, r in list(TURNS.items()):
+                    if r is prior:
+                        TURNS[k] = record
+                        RECENT.pop(k, None)
+                        if receipts:
+                            with receipts.lock:
+                                receipts.entries.pop(k, None)
             return
         TURNS[(session_id, turn_id)] = record
         pending = PENDING.pop((session_id, user), None)
@@ -397,8 +456,7 @@ def pre(
                 event=dict(
                     kind="user",
                     long=long,
-                    no_cross=not sender_id
-                    and str(platform).lower() not in ("cli", "desktop", "tui"),
+                    no_cross=record["no_cross"],
                     model=model,
                     session=session_id,
                     turn=turn_id,
@@ -437,6 +495,25 @@ def pre(
             if base and not base.get("memory_check"):
                 record["context"] = base
                 extra = {"本次規格": base.get("minimal", base["context"]), **extra}
+            if isinstance(extra.get("過去工單"), list):
+                # Keep immutable source addresses for audit, not in the chat prompt.
+                jobs = []
+                for item in extra["過去工單"]:
+                    job = dict(item)
+                    trace = job.pop("trace504", None)
+                    if trace and trace.get("回條數", 0) > 1:
+                        job["trace504"] = {
+                            k: v for k, v in trace.items() if k not in ("sha256", "source_call")
+                        }
+                    jobs.append(job)
+                extra = {**extra, "過去工單": jobs}
+            if not record.get("omit") and not record.get("no_cross"):
+                try:
+                    from .ground506 import focus as receipt_focus
+
+                    extra = receipt_focus(user_message, extra)
+                except Exception as exc:
+                    LOG.warning("Receipt presentation unavailable %s", type(exc).__name__)
             return present(dump(extra))
         if res.get("context_evidence"):
             packet = res["context_evidence"]

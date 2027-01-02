@@ -55,6 +55,10 @@ SCHEMA = dict(
 
 
 def tool(args, **kwargs):
+    from .hooks import collision
+
+    if collision(**kwargs):
+        return dump(dict(status="回合識別衝突，無法確認來源", evidence=[]))
     try:
         args = dict(args)
         if "concept" in args:
@@ -78,6 +82,7 @@ def tool(args, **kwargs):
                         session=kwargs.get("session_id", ""),
                         turn=ctx["tid"],
                         text=need or ctx["q"],
+                        project=args.get("project") or (ctx.get("scope") or {}).get("project", ""),
                         number=number,
                         offset=offset,
                     ),

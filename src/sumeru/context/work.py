@@ -586,6 +586,99 @@ def _evidence(c, root, event):
     )
 
 
+def _session_progress(c, root, event):
+    """On the existing no-capture read path, prefer a verified same-session
+    status to a quotation of the question. Never infer a job or issue commands.
+    """
+    q = event.get("text", "")
+    if (
+        not q
+        or len(q) > 620
+        or event.get("no_cross")
+        or event.get("focus")
+        or event.get("objects")
+        or event.get("work_point")
+        or event.get("omit")
+        or event.get("read", True) is not True
+        or event.get("retain", True) is not True
+        or event.get("project")
+        or (event.get("prior") or {}).get("project") not in (None, "", "一般")
+        or HEADER.match(q)
+        or declined(q)
+        or q.lstrip().lower().startswith("/private")
+    ):
+        return
+    from ..conversation.jobs import PROGRESS, _intent, unrelated_request
+    from ..conversation.provenance504 import codes
+
+    keys = codes(q)
+    if len(keys) != 1 or not PROGRESS.search(q) or unrelated_request(q) or _intent(q)[0] != "check":
+        return
+    from ..conversation.continuity import job_context
+    from .focus import receipt
+
+    scope = window(c, root)
+    if len(scope) != 1:
+        return
+    ref = next(iter(keys))
+    packet = receipt(job_context(c, scope, q, "一般")) or {}
+    rows = packet.get("過去工單", ())
+    if len(rows) != 1 or rows[0].get("ref") != ref:
+        return
+    row = rows[0]
+    if (
+        row.get("kind") != "job"
+        or not row.get("event_id")
+        or row.get("gap") not in (None, "", "reduced")
+        or row.get("order_basis") == "uncertain"
+        and not row.get("error")
+    ):
+        return
+    item = c.execute(
+        "SELECT * FROM agent37 WHERE id=?", (int(row["event_id"].split(".")[0]),)
+    ).fetchone()
+    if (
+        not item
+        or item["root"] != root
+        or item["kind"] != "jobs"
+        or not active_row(c, item)
+        or (item["project"] or "一般") != "一般"
+    ):
+        return
+    # Require the exact indexed source, never a legacy row, a bound turn,
+    # an expired record, a named object from a different session or a prefix.
+    seal = c.execute(
+        "SELECT seal FROM refs504 WHERE token=? AND origin=?", (digest(ref), item["id"])
+    ).fetchone()
+    if not seal or seal[0] != sig(item):
+        return
+    if (
+        row.get("error")
+        or row.get("state") in (None, "unknown", "retired", "deleted", "withdrawn")
+        or not row.get("本案當時狀態")
+    ):
+        message = "無法確認，須查原工具"
+    else:
+        message = row["本案當時狀態"]
+    context = enc(
+        {
+            "工單": ref,
+            "本案當時狀態": message,
+            "範圍": "僅限當次工具回條，現況與驗收另查，不代表可續作。",
+        }
+    )
+    return dict(
+        kind="work",
+        state="quoted",
+        scope="session",
+        refs=[item["id"]],
+        basis="receipt_status",
+        context=context,
+        chars=len(context),
+        audit=[],
+    )
+
+
 def lookup_only(path, data, event):
     """No capture of the omitted turn, including the request for evidence."""
     routes = data / "compression37.sqlite3"
@@ -610,6 +703,13 @@ def lookup_only(path, data, event):
                 return evidence(c, root, event)
 
             if event.get("read", True):
+                if saved:
+                    try:
+                        packet = _session_progress(c, root, event)
+                        if packet:
+                            return packet
+                    except (sqlite3.Error, ValueError, KeyError, TypeError):
+                        pass
                 return plan(c, root, event)
     except (sqlite3.Error, ValueError, KeyError):
         return

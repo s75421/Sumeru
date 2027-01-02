@@ -3,6 +3,7 @@
 import logging
 import time
 
+from . import gaps
 from .artifacts import observe_tool, verify_turn, worksheet
 from .client import CLIENT
 from .hooks import (
@@ -22,7 +23,10 @@ from .receipts import SCHEMA, Receipts, answer_body, tool
 
 
 def cleanup(session_id="", turn_id="", **kwargs):
-    verify_turn(turn(session_id=session_id, turn_id=turn_id), session_id, turn_id)
+    active = turn(session_id=session_id, turn_id=turn_id)
+    if turn_id:
+        gaps.finish_turn(active)
+    verify_turn(active, session_id, turn_id)
     with LOCK:
         ctx = TURNS.get((session_id, turn_id))
         if ctx:
@@ -74,12 +78,36 @@ def register_legacy(ctx):
     ctx.register_hook("pre_llm_call", observe_turn)
     ctx.register_hook("post_llm_call", cleanup)
     ctx.register_hook("transform_tool_result", worksheet)
-    ctx.register_hook("post_tool_call", observe_tool)
-    ctx.register_hook("post_tool_call", receipts.observe)
     # Compatibility entry point for hosts without typed hook events.
     from types import SimpleNamespace
 
     from . import channels, handoff, scene_link, skill_evidence
+
+    def bound(kw):
+        record = turn(**kw) if kw.get("turn_id") else None
+        if record and kw.get("task_id") and record.get("task") and record["task"] != kw["task_id"]:
+            return None
+        return record
+
+    def capture(start, kw):
+        record = bound(kw)
+        if not record or not kw.get("tool_name"):
+            return
+        event = SimpleNamespace(
+            **{
+                k: kw.get(k)
+                for k in ("tool_name", "session_id", "turn_id", "tool_call_id", "args", "result")
+            }
+        )
+        if start:
+            gaps.started(record, event)
+        else:
+            gaps.returned(record, event)
+            observe_tool(**kw)
+
+    ctx.register_hook("on_tool_start", lambda **kw: capture(True, kw))
+    ctx.register_hook("post_tool_call", lambda **kw: capture(False, kw))
+    ctx.register_hook("post_tool_call", receipts.observe)
 
     def observe_finished(**kw):
         record = turn(**kw)
@@ -106,6 +134,7 @@ def register_legacy(ctx):
         return result
 
     def end_legacy(**kw):
+        gaps.finish_turn(bound(kw))
         if kw.get("failed") is True or kw.get("interrupted") is True:
             handoff.abandon(kw.get("session_id"), kw.get("turn_id"))
 
@@ -118,7 +147,7 @@ def register_legacy(ctx):
         "post_api_request", lambda **kw: skill_evidence._event(SimpleNamespace(**kw), True)
     )
     ctx.register_hook("transform_llm_output", finish_legacy)
-    logging.getLogger(__name__).info("Sumeru 5.0.1 registered sumeru_recall")
+    logging.getLogger(__name__).info("Sumeru 5.1.0 registered sumeru_recall")
     ctx.register_hook("post_compaction", lambda **kw: compact(receipts, **kw))
     ctx.register_hook("subagent_start", spawn_child)
     ctx.register_hook("subagent_stop", child)

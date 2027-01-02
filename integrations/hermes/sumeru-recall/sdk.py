@@ -8,14 +8,15 @@ from hermes_sdk import Plugin, ToolCall, ToolParams, model, session, skill, suba
 from hermes_sdk import tool as tools
 from hermes_sdk.hooks import AddContext, ReplaceResult
 
-from . import channels, evidence, handoff, skill_evidence
+from . import channels, evidence, gaps, handoff, skill_evidence
 from .artifacts import observe_tool, worksheet
 from .client import CLIENT, DATA, LOG
-from .hooks import LOCK, TURNS, child, compact, observe_stop, pre, spawn_child
+from .hooks import LOCK, TURNS, child, collision, compact, observe_stop, pre, spawn_child
 from .hooks import skill as skill_event
 from .hooks import turn as active
 from .host import cleanup
 from .receipts import Receipts, tool
+from .rescue504 import RescueMemoryProvider
 
 plugin = Plugin()
 # A local installation may also ship a profile-specific attachment catalog.
@@ -55,6 +56,8 @@ class Recall(ToolParams):
 )
 def sumeru_recall(ctx: ToolCall, params: Recall) -> str:
     """Find an earlier quote or decision. Use needed_fact for the missing fact, project for its scope, query for original words or field for a named value. For a compacted chat use continuity=true. 回查原文、更正與撤回，資料不足請保留未知。last_audit=true 回看此對話前次的獨立核對紀錄。已啟用 5.0 工作經歷時，evidence=recall 用 query 查本輪開始前的原話。把查得的編號填入 evidence_id，用 evidence=trace、episode 或 tables 查原文、同輪經過或表格。工具回報不代表驗收成功。"""
+    if collision(ctx.session_id, ctx.task_id):
+        return '{"status":"回合識別衝突，無法確認來源","evidence":[]}'
     if params.evidence is not None or params.evidence_id is not None:
         rec = active(session_id=ctx.session_id, task_id=ctx.task_id)
         return evidence.lookup(
@@ -169,6 +172,11 @@ def result(ctx, event):
         LOG.warning("Worksheet unavailable %s", type(exc).__name__)
 
 
+@plugin.on(tools.started)
+def started(ctx, event):
+    gaps.started(_bound_event(args(event)), event)
+
+
 @plugin.on(tools.finished)
 def finished(ctx, event):
     payload = args(event)
@@ -177,7 +185,10 @@ def finished(ctx, event):
     # task just because its window is the only one still open.
     if not rec or not payload.get("turn_id"):
         # A task may outlive multiple turns. No durable attribution is possible.
+        if not handoff.paused():
+            gaps.count("unbound_return")
         return
+    gaps.returned(rec, event)
     evidence.finished(rec, event)
     observe_tool(**payload)
     if rec:
@@ -277,6 +288,7 @@ def turn_ended(ctx, event):
         record = TURNS.get((sid, tid))
         if task and record and record.get("task") and task != record["task"]:
             return
+    gaps.finish_turn(record)
     try:
         if event.failed is True or event.interrupted is True:
             # The handoff needs the live record to locate any compaction aliases.
@@ -310,3 +322,7 @@ def stop(ctx, event):
         scene_link.drop(sid)
         handoff.clear_session(sid)
     observe_stop(**payload)
+
+
+# Hermes chooses at most one external provider. The typed hooks work independently.
+plugin.memory(RescueMemoryProvider)

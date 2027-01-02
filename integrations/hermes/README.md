@@ -4,11 +4,17 @@
 
 這個資料夾隨原始碼提供。安裝核心套件不會註冊外掛，也不會接管 Hermes 的記憶設定。
 
+## 5.1.0
+
+[繁體中文](../../docs/5.1.md) · [简体中文](../../docs/5.1.zh-Hans.md) · [English](../../docs/5.1.en.md)
+
+Use generic structured receipts. Keep a stable task identifier and a distinct attempt for each retry. Older tool-specific shortcuts are no longer bundled. Confirm matching and conflicting counts with test data before connecting a live workflow. New installations have no prior work records.
+
 ## 5.0.1 · 回條連結 / 回执关联 / Receipt matching
 
 [繁體中文](../../docs/5.0.md) · [简体中文](../../docs/5.0.zh-Hans.md) · [English](../../docs/5.0.en.md)
 
-The linked local worker reads matching tool replies and plugin cards from the same Hermes session. It checks up to 256 messages with a 32 KiB limit per payload. A generic tool receipt needs submitted=true, plugin_id, ticket and attempt. A plugin card needs a matching identity, card_id and directive attributes for ticket, attempt and phase. The worker checks the tool call and receipt digest against the visible Sumeru ledger. The legacy comic adapter also recognizes structured factory notices and can quote up to 140 characters of a matching diagnostic.
+The linked local worker reads matching tool replies and plugin cards from the same Hermes session. It checks up to 256 messages with a 32 KiB limit per payload. A generic tool receipt needs submitted=true, plugin_id, ticket and attempt. A plugin card needs a matching identity, card_id and directive attributes for ticket, attempt and phase. The worker checks the tool call and receipt digest against the visible Sumeru ledger.
 
 Eligible passive turns store matched observations under the same local owner in observations50. Private turns, disabled capture and paused context skip this lookup. Manual continuity queries do not persist cards. A later eligible turn can still see a recent card for a retained dispatch. The optional full journal has its own setting. Back up data and disconnect an older installation before reconnecting.
 

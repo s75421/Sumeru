@@ -4,7 +4,7 @@ import json
 import re
 from pathlib import Path
 
-from . import manifest, watch
+from . import manifest, payload, watch
 from .client import DATA, LOG, dump, run, sha
 from .hooks import timeline, turn
 
@@ -217,6 +217,23 @@ def verify_turn(record, session, tid):
     return msg
 
 
+def _observation_id(ctx, call, tool, digest, status, rows, obs):
+    """Preserve divergent deliveries even on calls without a business identifier."""
+    key = (tool, digest, status)
+    first = ctx.setdefault("_receipt_versions", {})
+    if len(first) < 256:
+        first.setdefault(call, key)
+    if first.get(call, key) != key or any(r.get("error") == "receipt_conflict" for r in rows):
+        obs.update(
+            source_call=call,
+            receipt_conflict=True,
+            acceptance="unknown",
+            outcome="同一呼叫回報不一致，結果待核",
+        )
+        return "conflict:" + sha(dump([call, tool, digest, status]))
+    return call
+
+
 def observe_tool(
     tool_name="",
     session_id="",
@@ -238,74 +255,29 @@ def observe_tool(
     if not ctx:
         return
     ctx["tool_seen"] = True
-    if ctx.get("watch"):
-        ctx["watch"].observe(tool_call_id, tool_name, kw.get("args") or {}, status, result)
-    if ctx.get("omit"):
-        return
+    captured = False
+    obj = {}
     try:
-        obj = result
-        if isinstance(result, str) and result.lstrip().startswith("{"):
-            try:
-                obj = json.loads(result)
-            except (ValueError, RecursionError):
-                # A truncated payload cannot verify an edit or prove a successful read.
-                # Retain its hook status in the catalog and its digest in the ledger.
-                obj = {"sumeru_parse": "incomplete"}
-                inspect_io(ctx, tool_name, kw.get("args") or {}, obj, "unknown", tool_call_id)
-                timeline(
-                    ctx,
-                    session_id,
-                    turn_id,
-                    "tool37",
-                    tool=tool_name,
-                    args={},
-                    raw=obj,
-                    status="unknown",
-                    call=tool_call_id,
-                    sha=sha(result),
-                )
-                return
-        if not isinstance(obj, dict):
-            obj = {}
-        inspect_io(ctx, tool_name, kw.get("args") or {}, obj, status, tool_call_id)
-        args = kw.get("args") or {}
+        args = kw.get("args") if isinstance(kw.get("args"), dict) else {}
+        if ctx.get("watch"):
+            ctx["watch"].observe(tool_call_id, tool_name, args, status, result)
+        if ctx.get("omit"):
+            return
+        obj, issue = payload.decode(result)
+        io_status = "unknown" if issue else status
+        inspect_io(ctx, tool_name, args, obj, io_status, tool_call_id)
         rows = []
-        if tool_name != "read_file":
-            obj2 = obj.copy()
-            for key in (
-                "output",
-                "content",
-                "stderr",
-                "stdout",
-                "prompt",
-                "command",
-                "task",
-                "summary",
-                "log",
-                "messages",
+        digest = None
+        if tool_name != FILE_READ or issue == "invalid":
+            digest, size = payload.fingerprint(result)
+            filtered, raw, gap = payload.project(tool_name, args, obj, size, issue)
+            name = args.get("name") or obj.get("name")
+            if (
+                tool_name == "skill_view"
+                and not issue
+                and isinstance(name, str)
+                and 0 < len(name) <= 256
             ):
-                obj2.pop(key, None)
-            filtered = {
-                k: args[k]
-                for k in (
-                    "ticket",
-                    "action",
-                    "job_id",
-                    "run_id",
-                    "batch_id",
-                    "session_id",
-                    "process_id",
-                    "path",
-                    "mode",
-                    "id",
-                    "skill_name",
-                    "name",
-                    "background",
-                    "task_id",
-                )
-                if k in args and (k not in ("run_id", "batch_id") or type(args[k]) in (str, int))
-            }
-            if tool_name == "skill_view" and (args.get("name") or obj.get("name")):
                 timeline(
                     ctx,
                     session_id,
@@ -313,27 +285,30 @@ def observe_tool(
                     "skill",
                     tag=tool_call_id,
                     body=dict(
-                        name=args.get("name") or obj.get("name"),
-                        version=sha(dump(obj)),
+                        name=name,
+                        version=payload.fingerprint(obj)[0] if isinstance(result, str) else digest,
                         action="view",
                     ),
                 )
-            if len(dump(obj2)) <= 200000:
-                rows = (
-                    timeline(
-                        ctx,
-                        session_id,
-                        turn_id,
-                        "tool37",
-                        tool=tool_name,
-                        args=filtered,
-                        raw=obj2,
-                        status=status,
-                        call=tool_call_id,
-                        sha=sha(result if isinstance(result, str) else dump(result)),
-                    ).get("rows")
-                    or []
-                )
+            receipt = timeline(
+                ctx,
+                session_id,
+                turn_id,
+                "tool37",
+                tool=tool_name,
+                args=filtered,
+                raw=raw,
+                status="unknown" if issue and status in ("ok", "success", "completed") else status,
+                call=tool_call_id,
+                sha=digest,
+                gap=gap,
+            )
+            # The timeline transport owns write failures. A subsequent observation
+            # error must not manufacture a second job or invalidate a saved one.
+            captured = True
+            rows = receipt.get("rows") or []
+            if issue == "invalid":
+                return
         typed = obj.get("observation", obj)
         if not isinstance(typed, dict):
             return
@@ -348,7 +323,8 @@ def observe_tool(
         outcome = value("outcome")
         code = obj.get("exit_code", obj.get("returncode"))
         measured = bool(
-            method
+            tool_name not in (FILE_READ, FILE_WRITE)
+            and method
             and cond
             and outcome
             and (isinstance(obj.get("observation"), dict) or obj.get("verified") is True)
@@ -362,20 +338,23 @@ def observe_tool(
                 filename=Path(str(obj.get("resolved_path") or "")).name,
                 execution_status=status,
             )
+            observation_id = _observation_id(
+                ctx, tool_call_id, tool_name, digest, status, rows, obs
+            )
             run(
                 dict(
                     owner=ctx["owner"],
                     event=dict(
                         session=session_id,
                         turn=turn_id,
-                        call=tool_call_id,
+                        call=observation_id,
                         tool=tool_name,
                         kind="tool",
                         text=dump(obs),
                         observation=obs,
                         actor=tool_name,
                         context=ctx["q"],
-                        result_sha=sha(result if isinstance(result, str) else dump(result)),
+                        result_sha=digest,
                         **ctx["scope"],
                     ),
                 )
@@ -409,6 +388,18 @@ def observe_tool(
         obs = dict(
             method=method, condition=cond, outcome=outcome, time=value("time") if measured else None
         )
+        if measured and (
+            rows
+            or tool_name not in ("review_artifact", "audit", "review", "judge")
+            or gap not in ("", "reduced")
+        ):
+            # A tool's own observation is a report. Only the host's separate
+            # readback/verification path may establish acceptance.
+            obs.update(
+                reported_outcome=outcome,
+                outcome=rows[0]["label"] if rows else "工具自報，結果待核",
+                acceptance="unknown",
+            )
         if len(rows) > 1:
             # Each item already has a distinct row in the timeline. The single
             # observation for this call cannot inherit any one item's result.
@@ -468,31 +459,37 @@ def observe_tool(
             )
         obs.update(
             truncated_fields=[
-                k for k, v in typed.items() if k in obs and isinstance(v, str) and len(v) > 200
+                k for k in obs if isinstance(typed.get(k), str) and len(typed[k]) > 200
             ],
             execution_status=status,
             exit_code=code if type(code) is int else None,
         )
         scope = ctx["scope"].copy()
-        if measured:
-            for k in ("project", "subject"):
-                if value(k):
-                    scope[k] = value(k)
+        # Scope belongs to the bound turn. A claimed project cannot redirect a
+        # receipt or turn an unrelated review into a verified sample here.
+        if measured and any(value(k) and value(k) != scope.get(k) for k in ("project", "subject")):
+            obs.update(reported_outcome=outcome, outcome="歸屬不符，待確認")
+        observation_id = _observation_id(ctx, tool_call_id, tool_name, digest, status, rows, obs)
         event = dict(
             session=session_id,
             turn=turn_id,
-            call=tool_call_id,
+            call=observation_id,
             tool=tool_name,
             kind="tool",
             text=dump(obs),
             observation=obs,
             actor=tool_name,
             context=ctx["q"],
-            result_sha=sha(result if isinstance(result, str) else dump(result)),
+            result_sha=digest or payload.fingerprint(result)[0],
             **scope,
         )
         run(dict(owner=ctx["owner"], event=event))
     except Exception as exc:
+        if not captured and tool_name != FILE_READ and not ctx.get("omit"):
+            from . import gaps
+
+            ids = kw.get("args") if gaps.ref(kw.get("args"), tool_name) else obj
+            gaps.failed(ctx, session_id, turn_id, tool_name, tool_call_id, ids, "capture_error")
         if tool_name in (FILE_READ, FILE_WRITE):
             ctx["ambiguous"] = True
             if ctx.get("delivery"):

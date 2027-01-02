@@ -80,15 +80,19 @@ class Client:
             except Exception:
                 pass
 
-    def ask(self, line, timeout):
-        if not self.lock.acquire(timeout=timeout):
+    def command(self):
+        cmd = [str(PY), "-B", "-I", "-X", "utf8"]
+        return cmd + ["-m", self.module]
+
+    def ask(self, line, timeout, *, lock_timeout=None):
+        if not self.lock.acquire(timeout=timeout if lock_timeout is None else lock_timeout):
             raise TimeoutError()
         try:
             try:
                 if not self.proc or self.proc.poll() is not None:
                     self.close()
                     self.proc = subprocess.Popen(
-                        [str(PY), "-B", "-I", "-X", "utf8", "-m", self.module, "--pipe"],
+                        self.command() + ["--pipe"],
                         stdin=subprocess.PIPE,
                         stdout=subprocess.PIPE,
                         stderr=subprocess.DEVNULL,
@@ -129,7 +133,7 @@ class Client:
                     raise
                 # Each observation has a stable key. Read operations may always be retried.
                 once = subprocess.run(
-                    [str(PY), "-B", "-I", "-X", "utf8", "-m", self.module],
+                    self.command(),
                     input=line,
                     capture_output=True,
                     timeout=timeout,
@@ -148,10 +152,34 @@ atexit.register(CLIENT.close)
 
 
 def run(payload):
+    event = payload.get("timeline") or payload.get("event") or {}
+    scoped_read = event.get("kind") == "user" and event.get("session") and payload.get("owner")
+    if scoped_read:
+        from . import gaps
+
+        gaps.flush(payload["owner"])
+    observer = event.get("kind") in ("tool37", "tool")
     packet = CLIENT.ask(
         dump(dict(payload, data=str(DATA))).encode("utf8"),
         5 if "event" in payload or "timeline" in payload else 24,
+        **({"lock_timeout": 0.10} if observer else {}),
     )
+    if scoped_read and not packet.get("omit"):
+        key = "過去工單"
+        report = packet if "timeline" in payload else (packet.get("resume") or {})
+        if report.get(key) and gaps.pending(payload["owner"], event["session"], report[key]):
+            safe = [
+                row
+                for row in report[key]
+                if not gaps.pending(payload["owner"], event["session"], [row])
+            ]
+            if safe:
+                report[key] = safe
+            else:
+                report.pop(key, None)
+            report.pop("原始證據核對", None)
+            report["提示"] = "記憶尚未同步，請查原工具，不可假定工作完成。"
+            report["記憶缺口"] = "ledger_unavailable"
     if packet.get("evidence_issue"):
         LOG.warning("Sumeru evidence unavailable %s", packet["evidence_issue"])
     if packet.get("error") or packet.get("continuity_error"):

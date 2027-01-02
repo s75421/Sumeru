@@ -103,6 +103,12 @@ def receipt(packet):
         "observed_at",
         "event_id",
         "acceptance",
+        "attempt_id",
+        "facts504",
+        "trace504",
+        "order_basis",
+        "counterparts",
+        "gap",
         "version",
         "error",
     )

@@ -77,7 +77,7 @@ def persist(app, v):
         if result["read"]
         else ["未讀到成品"],
         sample=v["turn"],
-        version="5.0.1",
+        version="5.1.0",
         outcome={"verified": "已驗證通過", "unverified": "無法確認", "mismatch": "驗收未通過"}[
             state
         ],

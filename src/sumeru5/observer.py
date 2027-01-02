@@ -32,6 +32,22 @@ def private(text):
     return bool(_PRIVATE.match(text.strip()))
 
 
+def blocked_reason(state):
+    """Expose stable codes only. Never guess why an old cursor was blocked."""
+    if not state or not state.get("blocked"):
+        return ""
+    reason = state.get("blocked_reason")
+    if reason in (
+        "oversized_unresolved",
+        "oversized_message",
+        "boundary",
+        "private_turn",
+        "unreadable_record",
+    ):
+        return reason
+    return "unattributed" if state["blocked"] == "unattributed" else "blocked_turn"
+
+
 def save(path, obj):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -96,19 +112,60 @@ def key_path(home):
     return Path(home) / "enrollment.json"
 
 
-def sync_one(home, root, path, config, *, budget=1048576, can_write=lambda: True):
+def _bind(home, session, project):
+    """Do not replay into a different bank if the host repository root changes."""
+    home = Path(home)
+    target = home / "bindings" / digest(session)
+    expected = digest(project)
+    if not target.exists():
+        for p in (home / "projects").glob("*.sqlite3"):
+            if p.stem == expected:
+                continue
+            if p.is_symlink() or p.resolve() != p.absolute():
+                raise ValueError("unexpected bank path")
+            conn = sqlite3.connect(p.absolute().as_uri() + "?mode=ro", uri=True, timeout=0.1)
+            try:
+                if conn.execute("SELECT 1 FROM state WHERE session=?", (session,)).fetchone():
+                    raise ValueError("project changed")
+            finally:
+                conn.close()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with target.open("x", encoding="ascii") as out:
+                out.write(expected)
+        except FileExistsError:
+            pass
+    if target.read_text("ascii") != expected:
+        raise ValueError("project changed")
+
+
+def sync_one(
+    home, root, path, config, *, budget=1048576, can_write=lambda: True, commit_guard=lambda: True
+):
     session, cwd = identify(root, path)
     project = scope(cwd)
     initial = config["start"].get(path.name)
     if initial and initial[1] != path.stat().st_ino:
         raise ValueError("file identity changed since enrollment")
     since = instant(config["since"])
+    _bind(home, session, project)
     with Journal(Path(home) / "projects", project) as db:
         old = db.cursor(session)
         resume = old if old and old["epoch"] == config["epoch"] else None
         cursor = resume["reader"] if resume else None
         offset = None if resume or not initial else initial[0]
         blocked = resume["blocked"] if resume else ""
+        reason = blocked_reason(resume)
+        stale = (resume or {}).get("stale_turn", "")
+        if blocked == "unattributed" and "blocked_reason" not in resume:
+            # A pre-5.0.6 reader may still carry the previous public turn
+            # across an unknown gap. Never use that cursor to open a turn.
+            if cursor.get("turn"):
+                stale = digest(cursor["turn"])
+            cursor = dict(cursor, turn="", pairs=[], ids=[], calls={}, uncertain_turn=True)
+        closed = set((old or {}).get("private_turns", []))
+        if blocked and blocked != "unattributed":
+            closed.add(digest(blocked))
         events, new, stats = read_batch(
             root,
             path,
@@ -118,10 +175,18 @@ def sync_one(home, root, path, config, *, budget=1048576, can_write=lambda: True
             max_bytes=budget,
             start_offset=offset,
             tool_output=False,
+            recover_large=True,
         )
         batch = []
         skipped = 0
         for e in events:
+            if e.pop("_uncertain_turn", False) and blocked:
+                closed.add(digest(e["turn"]))
+            if e["kind"] == "user" and private(e["text"]):
+                blocked = e.get("turn") or "unattributed"
+                reason = "private_turn"
+                if blocked != "unattributed":
+                    closed.add(digest(blocked))
             if e["kind"] != "gap":
                 try:
                     if instant(e["at"]) < since:
@@ -138,12 +203,42 @@ def sync_one(home, root, path, config, *, budget=1048576, can_write=lambda: True
                     )
                     stats["gaps"] += 1
             turn = e.get("turn") or "unattributed"
+            if e["kind"] == "gap" and e["status"] in {
+                "oversized_unresolved",
+                "oversized_message",
+                "boundary",
+                "unreadable_record",
+            }:
+                stale = e.pop("_stale_turn", "") or stale
+                hidden = e.pop("_closed_turn", "")
+                if hidden:
+                    closed.add(hidden)
+                if blocked and (
+                    blocked == turn or turn == "unattributed" or blocked == "unattributed"
+                ):
+                    if turn == "unattributed":
+                        blocked = turn
+                    skipped += 1
+                    continue
+                blocked = turn
+                reason = e["status"]
+                if not e.get("turn"):
+                    e["turn"] = e["key"]
+                batch.append(e)
+                continue
+            if turn != "unattributed" and digest(turn) in closed:
+                skipped += 1
+                continue
             if e["kind"] == "user":
                 if private(e["text"]):
                     blocked = turn
-                elif turn != blocked and turn != "unattributed":
+                elif turn != blocked and turn != "unattributed" and digest(turn) != stale:
                     blocked = ""
-            if turn == blocked or blocked == "unattributed" or (blocked and turn == "unattributed"):
+                    reason = ""
+                    stale = ""
+            if blocked:
+                if turn != "unattributed" and e["kind"] == "assistant":
+                    closed.add(digest(turn))
                 skipped += 1
                 continue
             if not e.get("turn"):
@@ -159,12 +254,28 @@ def sync_one(home, root, path, config, *, budget=1048576, can_write=lambda: True
             reader=new,
             epoch=config["epoch"],
             blocked=blocked,
+            blocked_reason=reason,
+            stale_turn=stale,
+            private_turns=sorted(closed),
             gaps=(resume or {}).get("gaps", 0) + stats["gaps"],
             withheld=(resume or {}).get("withheld", 0) + skipped,
         )
         if not can_write() or load(key_path(home))["epoch"] != config["epoch"]:
             return dict(state="paused")
-        ids = db.append(session, batch, cursor=cur, previous=old)
+
+        def allowed():
+            return (
+                commit_guard()
+                and not (Path(home).parent / "paused").exists()
+                and not (Path(home) / "stop").exists()
+                and not (Path(home) / "held").exists()
+                and load(key_path(home))["epoch"] == config["epoch"]
+            )
+
+        try:
+            ids = db.append(session, batch, cursor=cur, previous=old, commit_guard=allowed)
+        except InterruptedError:
+            return dict(state="paused")
         return dict(
             state="synced",
             saved=sum(i is not None for i in ids),
@@ -188,6 +299,11 @@ def supervise(home, root, paused, *, interval=3):
         current = None
         counters = Counter()
         last = 0
+        worker = None
+        if (home / "maintenance-config.json").is_file():
+            from .maintenance import Coordinator
+
+            worker = Coordinator(home, root, paused)
         while key_path(home).exists() and not (home / "stop").exists():
             try:
                 if paused():
@@ -221,19 +337,39 @@ def supervise(home, root, paused, *, interval=3):
                             config,
                             budget=estimate,
                             can_write=lambda: not paused(),
+                            commit_guard=lambda: not paused(),
                         )
                         if out["state"] != "synced":
                             break
-                        budget -= out["bytes"]
+                        budget -= out["bytes"] + out.get("inspected_bytes", 0)
                         seen[path.name] = out["offset"]
                         backlog |= bool(out["pending"] and out["bytes"] >= estimate)
-                        counters.update({k: out[k] for k in ("saved", "gaps", "withheld")})
+                        counters.update(
+                            {
+                                k: out[k]
+                                for k in (
+                                    "saved",
+                                    "gaps",
+                                    "withheld",
+                                    "large_projected",
+                                    "large_excluded",
+                                )
+                            }
+                        )
                     except (OSError, ValueError, sqlite3.Error, KeyError, RuntimeError) as exc:
                         if str(exc) == "unsupported session metadata":
                             seen[path.name] = size
                             counters["unsupported"] += 1
                         else:
-                            errors[digest(path.name)[:12]] = type(exc).__name__
+                            errors[digest(path.name)[:12]] = (
+                                "scope_changed"
+                                if str(exc) == "project changed"
+                                else type(exc).__name__
+                            )
+                if worker is not None and (
+                    not backlog or time.monotonic() - worker.last_publish > 60
+                ):
+                    worker.tick()
                 if time.monotonic() - last >= 12:
                     save(
                         home / "observer.json",
@@ -243,6 +379,8 @@ def supervise(home, root, paused, *, interval=3):
                             counts=counters,
                             errors=errors,
                             backlog=backlog,
+                            maintenance=bool(worker),
+                            protocol=2,
                         ),
                     )
                     last = time.monotonic()

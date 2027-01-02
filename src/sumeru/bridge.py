@@ -17,28 +17,31 @@ from sumeru.operations import compute
 
 def main(r):
     out = _dispatch(r)
+    if not isinstance(out, dict):
+        return out
+    from sumeru.conversation import counterevidence, delivery503, notices
+
     profile = os.environ.get("SUMERU_HERMES_PROFILE")
     event = r.get("timeline") or r.get("event") or {}
-    if not profile or event.get("kind") != "user" or not isinstance(out, dict):
-        return out
+    if profile and r.get("data") and event.get("kind") == "user":
+        try:
+            home = Path(profile)
+            if home.is_absolute():
+                link = json.loads((home / "sumeru-link.json").read_bytes())
+                if (
+                    link.get("schema") == 1
+                    and Path(link["home"]).is_absolute()
+                    and (Path(link["home"]) / "standalone/memory3").resolve()
+                    == Path(r["data"]).resolve()
+                ):
+                    out = counterevidence.attach(r, out, home, notices.read)
+        except Exception as exc:
+            # Never repeat the original write when a secondary lookup fails.
+            out["evidence_issue"] = type(exc).__name__
     try:
-        home = Path(profile)
-        if not home.is_absolute() or not r.get("data"):
-            return out
-        link = json.loads((home / "sumeru-link.json").read_bytes())
-        if (
-            link.get("schema") != 1
-            or not Path(link["home"]).is_absolute()
-            or (Path(link["home"]) / "standalone/memory3").resolve() != Path(r["data"]).resolve()
-        ):
-            return out
-        from sumeru.conversation import counterevidence, notices
-
-        return counterevidence.attach(r, out, home, notices.read)
-    except Exception as exc:
-        # The primary read or write already ran. Never replay it on a secondary lookup failure.
-        out["evidence_issue"] = type(exc).__name__
-        return out
+        return delivery503.finish(r, out, counterevidence.connect)
+    except Exception:
+        return delivery503.fallback(r, out)
 
 
 def _dispatch(r):
